@@ -50,3 +50,4 @@ Papkani yuklab oling va `index.html` ni Chrome/Edge da oching. Internet kerak (k
 - Yuklangan qatlamlar brauzerda (IndexedDB) saqlanadi: sahifa yangilansa ham qoladi, faqat 🗑 bilan (tasdiqlab) o'chiriladi. Ko'rinish, shaffoflik va tanlangan tizim ham saqlanadi
 - Barcha xabar va so'rovlarda OK / Yopish (×) tugmasi bor; xato xabarlari OK bosilguncha turadi
 - Pastda o'ngda raqamli masshtab (1:N) — yaqinlashtirganda o'zgaradi; bosilsa standart masshtablar (1:500 … 1:5 000 000) ro'yxati
+- "O'tish" maydoni: koordinata yoki joy nomi (viloyat, tuman, MFY; lotin yoki kirill) — yozayotganda takliflar chiqadi, tanlansa hudud chegarasi pushti bilan ko'rsatiladi (data/search.js)

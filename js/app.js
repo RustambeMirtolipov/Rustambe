@@ -783,7 +783,8 @@
     zs.innerHTML = `<option value="auto">Zona: avto</option>` + ZONES[sys].map(z => `<option value="${z}">Zona ${z}${sys === "wgs" ? "N" : ""}</option>`).join("");
     zs.value = zsel;
     zs.hidden = !(fmt === "utm" || fmt === "gk");
-    $("gotoInput").placeholder = `${SYS[sys].title}: ${PH[sys][fmt]}`;
+    $("gotoInput").placeholder = `${PH[sys][fmt]} yoki MFY, tuman, viloyat nomi`;
+    $("gotoInput").title = `Koordinata (${SYS[sys].title}) yoki joy nomi: MFY, tuman, viloyat`;
     if (lastLL) showCoords(lastLL);
     if ($("popup").classList.contains("open") && popupLL) coordPopup(ol.proj.fromLonLat(popupLL));
   }
@@ -856,11 +857,95 @@
     if (!isFinite(lat) || !isFinite(lon)) return null;
     return sys === "wgs" ? [lon, lat] : proj4(SK42, "EPSG:4326", [lon, lat]);
   }
-  $("goto").addEventListener("submit", e => {
+  /* ---------- Joy nomi bo'yicha qidiruv: viloyat, tuman, MFY ---------- */
+  const CYR = { а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "yo", ж: "j", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "x", ц: "s", ч: "ch", ш: "sh", щ: "sh", ъ: "", ы: "i", ь: "", э: "e", ю: "yu", я: "ya", ў: "o", қ: "q", ғ: "g", ҳ: "h" };
+  const norm = t => String(t || "").toLowerCase().replace(/[а-яёўқғҳ]/g, c => CYR[c] ?? c)
+    .replace(/[ʻʼ'`‘’"]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  const GENERIC = /\b(mfy|mahalla|mahallasi|tumani|tuman|shahri|shahar|sh|viloyati|viloyat|respublikasi)\b/g;
+  let SI = null, siLoading = null;
+  const ensureSearch = () => SI ? Promise.resolve() : siLoading || (siLoading = loadScript("data/search.js?v=1").then(() => {
+    SI = window.UZ_SEARCH.map(e => { const n = norm(e[1]); return { t: e[0], name: e[1], sub: e[2], bbox: e[3], key: e[4], vk: e[5], n, core: n.replace(GENERIC, " ").replace(/\s+/g, " ").trim(), s: n + " " + norm(e[2]) }; });
+    delete window.UZ_SEARCH;
+  }).catch(e => { siLoading = null; throw e; }));
+  function searchPlaces(q) {
+    const nq = norm(q), core = nq.replace(GENERIC, " ").replace(/\s+/g, " ").trim() || nq, toks = (core || nq).split(" ").filter(Boolean);
+    if (!toks.length) return [];
+    const out = [];
+    for (const e of SI) {
+      if (!toks.every(t => e.s.includes(t))) continue;
+      const sc = e.core === core ? 0 : e.core.startsWith(core) ? 1 : toks.every(t => e.n.includes(t)) ? 2 : 3;
+      out.push([sc * 10 + e.t, e]);
+    }
+    return out.sort((a, b) => a[0] - b[0] || a[1].name.length - b[1].name.length).slice(0, 12).map(x => x[1]);
+  }
+  const TYPE = ["Viloyat", "Tuman", "MFY"];
+  const hl = new ol.layer.Vector({ zIndex: 60, source: new ol.source.Vector(),
+    style: [new ol.style.Style({ stroke: new ol.style.Stroke({ color: "rgba(255,255,255,.9)", width: 6 }) }),
+            new ol.style.Style({ stroke: new ol.style.Stroke({ color: "#e0115f", width: 3 }), fill: new ol.style.Fill({ color: "rgba(224,17,95,.12)" }) })] });
+  map.addLayer(hl);
+  async function goPlace(e) {
+    closeGl();
+    $("gotoInput").value = e.name;
+    hl.getSource().clear(); mark.getSource().clear();
+    map.getView().fit(ol.proj.transformExtent(e.bbox, "EPSG:4326", "EPSG:3857"), { padding: [60, 60, 60, 60], maxZoom: 17, duration: 600 });
+    toast(`<b>${esc(e.name)}</b>${e.sub ? " — " + esc(e.sub) : ""}`);
+    try {
+      let f;
+      if (e.t === 0) f = adm1.getSource().getFeatures().find(x => String(x.get("Kod")) === String(e.key));
+      else if (e.t === 1) { await ensureTuman(); f = adm2.getSource().getFeatures().find(x => String(x.get("Kod")) === String(e.key)); }
+      else { await ensureMfy(e.vk); f = adm3.getSource().getFeatures().find(x => String(x.get("MFY ID")) === String(e.key)); }
+      if (f) hl.getSource().addFeature(new ol.Feature(f.getGeometry().clone()));
+    } catch (err) { console.error(err); }
+  }
+  // Takliflar ro'yxati (yozayotganda)
+  const gl = document.createElement("div");
+  gl.id = "gotoList"; gl.setAttribute("role", "listbox"); gl.hidden = true;
+  document.body.appendChild(gl);
+  let glItems = [], glIdx = -1, glT;
+  const isCoordLike = v => /^[\d\s.,;:°′″'"NnEeSsWwXxYy+\-]+$/.test(v) && /\d{2}/.test(v);
+  function closeGl() { gl.hidden = true; glItems = []; glIdx = -1; }
+  function renderGl() {
+    if (!glItems.length) { gl.innerHTML = `<div class="gl-none">Topilmadi</div>`; }
+    else gl.innerHTML = glItems.map((e, i) => `<button type="button" class="gl-i${i === glIdx ? " on" : ""}" data-i="${i}"><span class="gl-t t${e.t}">${TYPE[e.t]}</span><span class="gl-n">${esc(e.name)}</span>${e.sub ? `<span class="gl-s">${esc(e.sub)}</span>` : ""}</button>`).join("");
+    const r = $("gotoInput").getBoundingClientRect();
+    gl.style.top = r.bottom + 4 + "px"; gl.style.left = Math.max(8, Math.min(r.left, innerWidth - 348)) + "px";
+    gl.hidden = false;
+  }
+  $("gotoInput").addEventListener("input", () => {
+    clearTimeout(glT);
+    const v = $("gotoInput").value.trim();
+    if (v.length < 2 || isCoordLike(v)) { closeGl(); if (!v) hl.getSource().clear(); return; }
+    glT = setTimeout(async () => {
+      try { await ensureSearch(); } catch { return; }
+      if ($("gotoInput").value.trim() !== v) return;
+      glItems = searchPlaces(v); glIdx = glItems.length ? 0 : -1; renderGl();
+    }, 120);
+  });
+  $("gotoInput").addEventListener("focus", () => { ensureSearch().catch(() => {}); });
+  $("gotoInput").addEventListener("keydown", e => {
+    if (gl.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!glItems.length) return; glIdx = (glIdx + (e.key === "ArrowDown" ? 1 : -1) + glItems.length) % glItems.length; renderGl(); gl.querySelector(".on")?.scrollIntoView({ block: "nearest" }); }
+    else if (e.key === "Escape") closeGl();
+  });
+  gl.addEventListener("pointerdown", e => e.preventDefault());
+  gl.addEventListener("click", e => { const b = e.target.closest(".gl-i"); if (b) goPlace(glItems[+b.dataset.i]); });
+  addEventListener("pointerdown", e => { if (!gl.hidden && !gl.contains(e.target) && e.target !== $("gotoInput")) closeGl(); }, true);
+
+  $("goto").addEventListener("submit", async e => {
     e.preventDefault();
-    const r = parseCoord($("gotoInput").value);
-    if (!r || !isFinite(r[0]) || !isFinite(r[1]) || Math.abs(r[1]) > 90 || Math.abs(r[0]) > 180)
+    const v = $("gotoInput").value.trim();
+    if (!gl.hidden && glItems[glIdx]) return goPlace(glItems[glIdx]);
+    const r = parseCoord(v);
+    if (!r || !isFinite(r[0]) || !isFinite(r[1]) || Math.abs(r[1]) > 90 || Math.abs(r[0]) > 180) {
+      if (v.length >= 2 && !isCoordLike(v)) {
+        try { await ensureSearch(); } catch { return toast("Qidiruv ma'lumoti yuklanmadi", true); }
+        const res = searchPlaces(v);
+        if (res.length) return goPlace(res[0]);
+        return toast(`"${esc(v)}" topilmadi. Viloyat, tuman yoki MFY nomini yozing.`, true);
+      }
       return toast(`Koordinata o'qilmadi (${SYS[sys].title}). Misol: ${PH[sys][fmt]}`, true);
+    }
+    closeGl(); hl.getSource().clear();
     const p = ol.proj.fromLonLat(r);
     mark.getSource().clear();
     mark.getSource().addFeature(new ol.Feature(new ol.geom.Point(p)));
