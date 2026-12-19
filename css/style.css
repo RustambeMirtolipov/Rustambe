@@ -249,3 +249,11 @@ body.dragging #dropHint{display:grid}
 #bottomBar{position:absolute;left:10px;bottom:10px;right:210px;z-index:6;display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap-reverse;pointer-events:none}
 #bottomBar>*{pointer-events:auto}
 @media (max-width:760px){#bottomBar{right:10px}}
+/* Sarlavhadagi boshqaruvlar — ixcham */
+#top .dd-btn{font-size:12.5px;min-height:28px;min-width:86px;padding:2px 8px;gap:6px;border-radius:7px}
+#top .hbtn{font-size:12px;min-height:28px;padding:2px 8px;gap:4px;border-radius:7px}
+#top .hbtn svg,#top .dd-btn svg{width:14px;height:14px}
+#top .sys{font-size:10.5px;gap:5px}
+#goto{gap:4px}
+#goto input{width:180px;font-size:12.5px;padding:4px 8px;border-radius:7px}
+#goto .btn{font-size:12.5px;min-height:28px;padding:2px 10px;border-radius:7px}
