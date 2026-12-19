@@ -8,7 +8,7 @@
   // Brauzerda o'qib bo'lmaydigan formatlar uchun tushuntirish
   const NOTE = {
     dwg: "DWG — AutoCAD'ning yopiq formati, brauzerda o'qilmaydi. AutoCAD'da Save As → \"AutoCAD DXF\" qilib, .dxf ni yuklang",
-    map: ".map ikki xil bo'ladi (MapInfo yoki OziExplorer). Qaysi dasturdan ekanini ayting, ulab beraman. Hozircha MapInfo'dan .shp/.kml ga eksport qiling",
+    map: "Panorama (.map) xaritasi brauzerda o'qilmaydi — Panorama'da Fayl → Eksport orqali .shp (yoki .dxf, .kml) ga saqlab yuklang",
     tab: "MapInfo .tab hozircha o'qilmaydi — MapInfo'da .shp yoki .kml ga eksport qiling",
     gdb: "ArcGIS geobazasi (.gdb) brauzerda o'qilmaydi — ArcGIS'da qatlamni .shp yoki .kml ga eksport qiling",
     lyr: "ArcGIS .lyr faqat uslub fayli, ichida ma'lumot yo'q — asl .shp ni yuklang",
