@@ -32,3 +32,10 @@ Papkani yuklab oling va `index.html` ni Chrome/Edge da oching. Internet kerak (k
 - Apple Maps sputnigi uchun MapKit JS tokeni (Apple Developer hisobi) kerak
 - Google plitalari ochiq saytda litsenziyasiz ishlatilmasligi kerak (Google Maps Platform)
 - SK-42→WGS-84 parametrlari umumiy; aniq mahalliy (MSK) parametrlar "o'z parametrlari" maydoniga kiritiladi
+
+## Qo'shimcha imkoniyatlar (2026-12-19)
+- Koordinata tizimi tanlovi: WGS-84 (UTM 40N–43N) yoki SK-42 (Gauss-Kryuger 10–13 zona)
+- Tarixiy sputnik suratlari (Esri World Imagery Wayback, 2014-yildan), solishtirish chizig'i bilan
+- O'ng tomonda chizish va tahrirlash asboblari; "Poligonlar" bo'limi va KML / SHP / Excel eksport
+
+© 2026 Muallif: Mirtolipov Rustambek. Barcha huquqlar himoyalangan.
