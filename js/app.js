@@ -14,7 +14,7 @@
   const map = new ol.Map({
     target: "map",
     view: new ol.View({ center: ol.proj.fromLonLat(C.center), zoom: C.zoom, maxZoom: 22 }),
-    controls: ol.control.defaults.defaults({ attributionOptions: { collapsible: true } }).extend([new ol.control.ScaleLine({ units: "metric" })])
+    controls: ol.control.defaults.defaults({ attributionOptions: { collapsible: true } }).extend([new ol.control.ScaleLine({ units: "metric", target: document.getElementById("scaleLine") })])
   });
 
   /* ---------- Fon xaritalar ---------- */
