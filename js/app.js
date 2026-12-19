@@ -930,5 +930,28 @@
   }).catch(() => {});
 
   render();
+  /* ---------- Masshtab 1:N ---------- */
+  // Ekranda 1 piksel ≈ 0.28 mm (OGC standarti, 90.7 dpi); Web Mercator o'lchami kenglikka qarab tuzatiladi
+  const MPP = 0.00028;
+  const SCALES = [500, 1000, 2000, 5000, 10000, 25000, 50000, 100000, 200000, 500000, 1000000, 2500000, 5000000];
+  const groundRes = () => { const v = map.getView(), lat = ol.proj.toLonLat(v.getCenter())[1]; return v.getResolution() * Math.cos(lat * Math.PI / 180); };
+  const niceScale = n => { const p = Math.pow(10, Math.floor(Math.log10(n)) - 1); return Math.round(n / p) * p; };
+  const fmtScale = n => "1:" + String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  function updScale() {
+    const v = map.getView(); if (!v.getResolution()) return;
+    const n = groundRes() / MPP;
+    $("scaleBtn").textContent = fmtScale(n < 1000 ? Math.round(n / 10) * 10 : niceScale(n));
+  }
+  map.getView().on("change:resolution", updScale);
+  map.on("moveend", updScale);
+  updScale();
+  $("scaleBtn").addEventListener("click", () => {
+    const cur = groundRes() / MPP, near = SCALES.reduce((a, b) => (Math.abs(Math.log(b / cur)) < Math.abs(Math.log(a / cur)) ? b : a));
+    openDd($("scaleBtn"), SCALES.map(n => ({ value: n, label: fmtScale(n) })), near, v => {
+      const lat = ol.proj.toLonLat(map.getView().getCenter())[1];
+      map.getView().animate({ resolution: (+v * MPP) / Math.cos(lat * Math.PI / 180), duration: 300 });
+    });
+  });
+
   window.geoportal = { map, sections, toast, dialog, esc, busy: false, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
 }
