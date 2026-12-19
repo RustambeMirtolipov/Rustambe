@@ -273,3 +273,30 @@ body.dragging #dropHint{display:grid}
 #scaleBox{padding:2px 6px;gap:6px;border-radius:7px}
 #scaleBox #scaleBtn{font-size:11px;padding:1px 7px;border-radius:5px}
 #scaleLine .ol-scale-line-inner{font-size:10px}
+
+/* ---------- Kirish va rollar ---------- */
+.hbtn.auth{margin-left:auto;max-width:230px}
+.hbtn.auth span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hbtn.auth.in{border-color:var(--accent)}
+.hbtn.auth em{font-style:normal;font-size:11px;background:var(--accent);border-radius:6px;padding:1px 6px}
+.auth-box{width:min(400px,100%)}
+.auth-box input[type=email],.auth-box input[type=password],.auth-box input[type=text]{width:100%;font:16px "Red Hat Text",system-ui,sans-serif;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.auth-box input:focus{border-color:var(--accent);outline:0}
+.seg{display:flex;gap:4px;background:var(--bg);border-radius:10px;padding:3px;margin:8px 0 4px}
+.seg button{flex:1;border:0;background:none;color:var(--ink);font:600 13px "Red Hat Text",system-ui,sans-serif;padding:7px;border-radius:8px;cursor:pointer}
+.seg button[aria-selected=true]{background:var(--accent);color:#fff}
+.a-note{font-size:12px!important;margin:8px 0 0!important}
+.a-err{color:#e5484d!important;font-size:13px!important;margin:6px 0 0!important;min-height:1em}
+.auth-box .modal-actions{justify-content:space-between;align-items:center}
+.users-box{width:min(640px,100%);max-height:86vh;display:flex;flex-direction:column}
+#usersList{overflow:auto;margin-top:8px}
+.utab{width:100%;border-collapse:collapse;font-size:13px}
+.utab th{text-align:left;color:var(--muted);font-weight:600;padding:6px;border-bottom:1px solid var(--line)}
+.utab td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle}
+.utab tr.pend td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+.utab small{color:var(--muted)}
+.utab .dd-btn{min-width:120px}
+.rbadge{font-size:12px;font-weight:700;color:var(--accent)}
+.hint.err{color:#e5484d}
+.cloud-mark{font-style:normal;color:var(--accent);margin-left:4px;font-size:12px}
+@media (max-width:760px){.hbtn.auth span{display:none}}

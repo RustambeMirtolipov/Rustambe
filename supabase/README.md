@@ -1,0 +1,42 @@
+# Serverni ulash (Supabase, bepul tarif) — 5 daqiqa
+
+Portal serversiz ham ishlaydi. Server ulanganda: **login**, **rollar** va **umumiy qatlamlar** (bir kishi yuklaydi — hamma ko'radi) qo'shiladi.
+
+## 1. Hisob va loyiha
+1. https://supabase.com → **Start your project** → GitHub hisobi bilan kiring.
+2. **New project**: nomi `geoportal`, **Database password** — murakkab parol o'ylab, saqlab qo'ying. **Region**: `Central EU (Frankfurt)`. Tarif: **Free**.
+3. Loyiha 1–2 daqiqada tayyor bo'ladi.
+
+## 2. Jadvallarni yaratish
+1. Chap menyu → **SQL Editor** → **New query**.
+2. Repodagi `supabase/schema.sql` faylining **butun matnini** joylang → **Run**. "Success" chiqishi kerak.
+
+## 3. Sayt manzilini ko'rsatish
+**Authentication → URL Configuration**:
+- **Site URL**: `https://rustambemirtolipov.github.io/Rustambe/`
+- **Redirect URLs** → Add URL: `https://rustambemirtolipov.github.io/Rustambe/`
+
+## 4. Kalitlarni portalga qo'yish
+**Project Settings → API** (yoki **API Keys**) bo'limidan ikkitasini oling:
+- **Project URL** (masalan `https://abcd1234.supabase.co`)
+- **anon** yoki **publishable** kalit (`eyJ...` yoki `sb_publishable_...`)
+
+Ularni `js/config.js` dagi `supabase: { url: "", key: "" }` ga yozing (yoki Claude'ga yuboring).
+
+> ⚠️ **service_role / secret** kalitni hech qachon saytga va chatga qo'ymang. anon kalit ochiq bo'lishi normal — ma'lumotni bazadagi RLS qoidalari himoya qiladi.
+
+## 5. Birinchi kirish
+Saytda o'ng yuqoridagi **Kirish → Ro'yxatdan o'tish**. **Eng birinchi ro'yxatdan o'tgan foydalanuvchi avtomatik Administrator bo'ladi** — shuning uchun birinchi bo'lib o'zingiz o'ting. Emailga kelgan tasdiqlash havolasini bosing.
+
+## Rollar
+| Rol | Huquqi |
+|---|---|
+| Kutilmoqda | Ro'yxatdan o'tgan, ruxsat yo'q — umumiy qatlamlarni ko'rmaydi |
+| Ko'ruvchi | Umumiy qatlamlarni ko'radi |
+| Tahrirlovchi | Qatlamni serverga saqlaydi (☁ tugmasi) va o'chiradi |
+| Administrator | Hammasi + rollarni beradi (Kirish tugmasi → Foydalanuvchilar va rollar) |
+
+## Bepul tarif chegaralari
+- Baza 500 MB (vektor qatlamlar), fayl ombori 1 GB, bitta rastr ≤ 50 MB.
+- 1 hafta hech kim kirmasa loyiha "uxlaydi" — Supabase panelida **Restore** bosiladi.
+- Supabase'ning o'z pochta xizmati soatiga bir necha xat yuboradi. Ko'p foydalanuvchi bo'lsa: **Authentication → Emails → SMTP** ga o'z pochtangizni ulang yoki **Sign In / Providers → Email → Confirm email** ni o'chiring (admin baribir rol berib tasdiqlaydi).

@@ -5,6 +5,11 @@ window.PORTAL = {
   center: [64.6, 41.4],   // [uzunlik, kenglik] — O'zbekiston markazi
   zoom: 6,
 
+  // Server (Supabase): Project Settings → API (Data API) dagi "Project URL" va "anon / publishable" kalit.
+  // Bu kalit ochiq bo'lishi mumkin — ma'lumotni RLS qoidalari himoya qiladi. "service_role" (secret) kalitni HECH QACHON bu yerga qo'ymang!
+  // Bo'sh qoldirilsa, portal serversiz (faqat brauzer xotirasi bilan) ishlaydi.
+  supabase: { url: "", key: "" },
+
   // Fon (asos) xaritalar. Bir vaqtda bittasi yoqiladi.
   // Eslatma: Google plitalarini ochiq saytda ishlatish uchun Google Maps Platform litsenziyasi kerak.
   basemaps: [

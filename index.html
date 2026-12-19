@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.11.0/ol.css">
-<link rel="stylesheet" href="css/style.css?v=11">
+<link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body>
 <header id="top">
@@ -34,6 +34,8 @@
     <input id="gotoInput" type="text" placeholder="Koordinata: 41.3111, 69.2797" aria-label="Koordinataga o'tish">
     <button type="submit" class="btn">O'tish</button>
   </form>
+  <button id="authBtn" class="hbtn auth" type="button" aria-haspopup="menu" hidden>
+    <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5Z" fill="currentColor"/></svg><span id="authVal">Kirish</span><em id="authRole" hidden></em></button>
 </header>
 
 <main id="app">
@@ -115,6 +117,37 @@
   </div>
 </div>
 
+<!-- Kirish / ro'yxatdan o'tish -->
+<div id="authDlg" class="modal" hidden>
+  <div class="modal-box auth-box" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <button id="authX" class="m-x" type="button" aria-label="Yopish" title="Yopish">×</button>
+    <h3 id="authTitle">Tizimga kirish</h3>
+    <div class="seg" role="tablist"><button type="button" data-mode="in" role="tab">Kirish</button><button type="button" data-mode="up" role="tab">Ro'yxatdan o'tish</button></div>
+    <form id="authForm" autocomplete="on">
+      <div id="authNameRow" hidden><label for="authName">F.I.Sh</label><input id="authName" type="text" autocomplete="name"></div>
+      <label for="authEmail">Email</label><input id="authEmail" type="email" required autocomplete="email">
+      <div id="authPassRow"><label for="authPass">Parol</label><input id="authPass" type="password" autocomplete="current-password"></div>
+      <p id="authNote" class="a-note"></p>
+      <p id="authErr" class="a-err" role="alert"></p>
+      <div class="modal-actions">
+        <button type="button" class="linkbtn" data-mode="reset">Parolni unutdingizmi?</button>
+        <button id="authOk" class="btn" type="submit">Kirish</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Admin: foydalanuvchilar -->
+<div id="usersDlg" class="modal" hidden>
+  <div class="modal-box users-box" role="dialog" aria-modal="true" aria-labelledby="usersTitle">
+    <button id="usersX" class="m-x" type="button" aria-label="Yopish" title="Yopish">×</button>
+    <h3 id="usersTitle">Foydalanuvchilar va rollar</h3>
+    <p id="usersInfo"></p>
+    <p class="a-note">Kutilmoqda — ruxsatsiz · Ko'ruvchi — umumiy qatlamlarni ko'radi · Tahrirlovchi — qatlam qo'shadi va o'chiradi · Administrator — rollarni beradi.</p>
+    <div id="usersList"></div>
+  </div>
+</div>
+
 <input id="fileInput" type="file" multiple hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/proj4@2.23.0/dist/proj4.js"></script>
@@ -122,13 +155,14 @@
 <script src="https://cdn.jsdelivr.net/npm/shpjs@6.2.0/dist/shp.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
-<script src="data/uz_boundaries.js?v=11"></script>
-<script src="data/wayback.js?v=11"></script>
-<script src="js/config.js?v=11"></script>
-<script src="js/crs.js?v=11"></script>
-<script src="js/loaders.js?v=11"></script>
-<script src="js/app.js?v=11"></script>
-<script src="js/draw.js?v=11"></script>
-<script src="js/polygons.js?v=11"></script>
+<script src="data/uz_boundaries.js?v=12"></script>
+<script src="data/wayback.js?v=12"></script>
+<script src="js/config.js?v=12"></script>
+<script src="js/crs.js?v=12"></script>
+<script src="js/loaders.js?v=12"></script>
+<script src="js/app.js?v=12"></script>
+<script src="js/draw.js?v=12"></script>
+<script src="js/polygons.js?v=12"></script>
+<script src="js/auth.js?v=12"></script>
 </body>
 </html>

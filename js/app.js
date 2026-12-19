@@ -159,6 +159,7 @@
     del: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Z" fill="currentColor"/></svg>',
     caret: '<svg class="g-caret" viewBox="0 0 24 24" width="18" height="18"><path d="m7 9 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
     gear: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+    cloud: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 19a5 5 0 0 1-.6-10A6.5 6.5 0 0 1 19 9.5a4.8 4.8 0 0 1-1 9.5H7Zm5-10-4 4h3v4h2v-4h3l-4-4Z" fill="currentColor"/></svg>',
     plus: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2"/></svg>'
   };
 
@@ -167,11 +168,15 @@
     const type = sec.radio ? "radio" : "checkbox";
     const sw = it.color ? `<i class="swatch" style="border-color:${it.color};background:${it.color}33"></i>` : "";
     const kidKey = "kids:" + it.id;
+    const A = window.GPAuth, shared = !!(it.rec?.remote || it.rec?.srv);
+    const share = A?.canEdit() && sec.upload && !child && it.rec && !it.rec.remote
+      ? `<button data-act="share" class="${it.rec.srv ? "on" : ""}" title="${it.rec.srv ? "Serverda saqlangan (hamma ko'radi)" : "Serverga saqlash — ruxsatli foydalanuvchilar ko'radi"}" aria-label="Serverga saqlash">${icon.cloud}</button>` : "";
+    const cloud = shared ? `<i class="cloud-mark" title="Umumiy qatlam (serverda)${it.rec.author ? " · " + esc(it.rec.author) : ""}">☁</i>` : "";
     const kids = it.children ? `<button data-act="kids" title="Ichki qatlamlar" aria-label="Ichki qatlamlarni yoyish" aria-expanded="${!collapsed.has(kidKey)}" class="${collapsed.has(kidKey) ? "" : "on"}">${icon.caret}</button>` : "";
-    const tools = sec.radio ? "" : `<div class="i-tools">${kids}
+    const tools = sec.radio ? "" : `<div class="i-tools">${kids}${share}
         ${it.extent ? `<button data-act="zoom" title="Qatlamga yaqinlashish" aria-label="Yaqinlashish">${icon.zoom}</button>` : ""}
         ${!child ? `<button data-act="opts" title="Shaffoflik va ma'lumot" aria-label="Sozlamalar" class="${opened.has(it.id) ? "on" : ""}">${icon.gear}</button>` : ""}
-        ${sec.upload && !child ? `<button data-act="del" title="O'chirish" aria-label="O'chirish">${icon.del}</button>` : ""}</div>`;
+        ${sec.upload && !child && (!it.rec?.remote || A?.canEdit()) ? `<button data-act="del" title="O'chirish" aria-label="O'chirish">${icon.del}</button>` : ""}</div>`;
     const more = !sec.radio && !child && opened.has(it.id) ? `<div class="opts">${it.meta ? `<div class="meta">${esc(it.meta)}</div>` : ""}
       ${it.adm ? `<div class="stylerow">
         <label>Rang <input type="color" value="${admSt[it.adm].color}" data-act="acolor" aria-label="Chiziq rangi"></label>
@@ -182,7 +187,7 @@
       <div class="opacity">Shaffoflik <input type="range" min="0" max="1" step="0.05" value="${it.layer.getOpacity()}" data-act="op" aria-label="Shaffoflik"></div></div>` : "";
     return `<div class="item" data-sec="${sec.id}" data-id="${it.id}">
       <input type="${type}" name="${sec.id}" ${vis ? "checked" : ""} id="chk_${it.id}" data-act="vis">
-      <label for="chk_${it.id}" title="${esc(it.title + (it.meta ? " — " + it.meta : ""))}">${sw}<span>${esc(it.title)}</span></label>${tools}${more}</div>`;
+      <label for="chk_${it.id}" title="${esc(it.title + (it.meta ? " — " + it.meta : ""))}">${sw}<span>${esc(it.title)}</span>${cloud}</label>${tools}${more}</div>`;
   }
 
   function render() {
@@ -238,9 +243,23 @@
       const items = CRS.LIST.filter(c => c.code !== "EPSG:3857").map(c => ({ value: c.code, label: c.title, group: /^EPSG:326/.test(c.code) ? "WGS-84 UTM" : /284|GK/.test(c.code) ? "SK-42 Gauss-Kryuger" : "Geografik" }));
       return openDd(t, items, it.re.code, v => reproject(sec, it, v));
     }
+    if (act === "share") {
+      if (it.rec.srv) return toast(`<b>${esc(it.title)}</b> allaqachon serverda saqlangan. Barcha ruxsatli foydalanuvchilar ko'radi.`);
+      t.disabled = true;
+      return window.GPAuth.share(it.rec).then(id => { it.rec.srv = id; it.rec.author = window.GPAuth.name(); saveRec(it.rec); render(); toast(`<b>${esc(it.title)}</b> serverga saqlandi. Endi ruxsatli foydalanuvchilar ham ko'radi.`); })
+        .catch(e => { console.error(e); t.disabled = false; toast("Serverga saqlanmadi: " + esc(e.message || e), true); });
+    }
     if (act === "del") {
-      return dialog({ title: "Qatlamni o'chirish", text: `"${it.title}" qatlami xaritadan va brauzer xotirasidan o'chirilsinmi?`, ok: "O'chirish", danger: true }).then(yes => {
+      const srv = it.rec?.srv && window.GPAuth?.canEdit() ? it.rec.srv : null;
+      const txt = srv ? `"${it.title}" umumiy qatlami serverdan ham o'chiriladi va boshqa foydalanuvchilarda ham yo'qoladi. Davom etilsinmi?`
+        : `"${it.title}" qatlami xaritadan va brauzer xotirasidan o'chirilsinmi?`;
+      return dialog({ title: "Qatlamni o'chirish", text: txt, ok: "O'chirish", danger: true }).then(async yes => {
         if (!yes) return;
+        if (srv) {
+          try { await window.GPAuth.remove(srv); }
+          catch (e) { console.error(e); return toast("Serverdan o'chirilmadi: " + esc(e.message || e), true); }
+          sections.forEach(s => s.items.filter(x => x !== it && (x.rec?.srv === srv)).forEach(x => { map.removeLayer(x.layer); s.items = s.items.filter(y => y !== x); }));
+        }
         map.removeLayer(it.layer);
         (it.urls || []).forEach(u => URL.revokeObjectURL(u));
         sec.items = sec.items.filter(x => x !== it);
@@ -520,7 +539,7 @@
     }));
     return { put: rec => tx("readwrite", st => st.put(rec)), del: pid => tx("readwrite", st => st.delete(pid)), all: () => tx("readonly", st => st.getAll()) };
   })();
-  const saveRec = rec => DB.put(rec).catch(e => { console.error(e); toast("Qatlam brauzerga saqlanmadi (xotira yetmadi?) — sahifa yangilansa yo'qoladi: " + esc(e?.message || e), true); });
+  const saveRec = rec => rec.remote ? Promise.resolve() : DB.put(rec).catch(e => { console.error(e); toast("Qatlam brauzerga saqlanmadi (xotira yetmadi?) — sahifa yangilansa yo'qoladi: " + esc(e?.message || e), true); });
 
   async function addResult(r, sec) {
     const crs = await resolveCrs(r, sec);
@@ -1042,5 +1061,5 @@
     });
   });
 
-  window.geoportal = { map, sections, toast, dialog, esc, busy: false, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
+  window.geoportal = { map, sections, toast, dialog, esc, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
 }
