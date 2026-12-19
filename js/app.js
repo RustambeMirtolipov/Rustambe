@@ -441,6 +441,36 @@
     popup.setPosition(e.coordinate);
   });
 
+  /* ---------- Ochiladigan ro'yxat (tanlangani pushti) ---------- */
+  // items: [{value, label, group?, cls?}] — tanlanganda onPick(value)
+  const dd = $("dd");
+  let ddAnchor = null;
+  function openDd(anchor, items, current, onPick) {
+    if (ddAnchor === anchor && !dd.hidden) return closeDd();
+    let g = null;
+    dd.innerHTML = items.map(it => {
+      let head = "";
+      if (it.group && it.group !== g) { g = it.group; head = `<div class="dd-g">${esc(g)}</div>`; }
+      return head + `<button type="button" class="dd-i ${it.cls || ""}" role="option" data-v="${esc(it.value)}" aria-selected="${String(it.value) === String(current)}">${esc(it.label)}</button>`;
+    }).join("");
+    dd.hidden = false; ddAnchor = anchor;
+    const r = anchor.getBoundingClientRect();
+    dd.style.minWidth = r.width + "px";
+    dd.style.top = r.bottom + 4 + "px";
+    dd.style.left = Math.max(8, Math.min(r.left, innerWidth - dd.offsetWidth - 8)) + "px";
+    const sel = dd.querySelector('[aria-selected="true"]') || dd.querySelector(".dd-i");
+    sel?.scrollIntoView({ block: "center" }); sel?.focus();
+    dd.onclick = e => { const b = e.target.closest(".dd-i"); if (b) { closeDd(); onPick(b.dataset.v); } };
+  }
+  function closeDd() { dd.hidden = true; ddAnchor?.focus(); ddAnchor = null; }
+  addEventListener("pointerdown", e => { if (!dd.hidden && !dd.contains(e.target) && !ddAnchor?.contains(e.target)) { dd.hidden = true; ddAnchor = null; } }, true);
+  dd.addEventListener("keydown", e => {
+    const list = [...dd.querySelectorAll(".dd-i")], i = list.indexOf(document.activeElement);
+    if (e.key === "Escape") closeDd();
+    else if (e.key === "ArrowDown") { e.preventDefault(); list[Math.min(list.length - 1, i + 1)]?.focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); list[Math.max(0, i - 1)]?.focus(); }
+  });
+
   /* ---------- Koordinata tizimi va formatlari ---------- */
   // Yuqorida tanlangan tizim (WGS-84 yoki SK-42) koordinata ko'rsatish, nuqta oynasi, "O'tish" maydoni
   // va .prj siz yuklangan fayllar uchun boshlang'ich tanlovga ta'sir qiladi.
@@ -494,7 +524,7 @@
   }
   function applySys() {
     $("sysSelect").value = sys;
-    document.querySelectorAll(".seg [data-sys]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sys === sys)));
+    $("sysVal").textContent = SYS[sys].title;
     document.querySelector(".crs-badge").textContent = SYS[sys].title;
     $("portalSub").textContent = C.subtitle.replace(/WGS-84|SK-42/, SYS[sys].title);
     const f = SYS[sys].fmts;
@@ -510,12 +540,11 @@
     if (lastLL) showCoords(lastLL);
     if ($("popup").classList.contains("open") && popupLL) coordPopup(ol.proj.fromLonLat(popupLL));
   }
-  document.querySelector(".seg").addEventListener("click", e => {
-    const b = e.target.closest("[data-sys]");
-    if (!b || b.dataset.sys === sys) return;
-    $("sysSelect").value = b.dataset.sys;
+  $("sysBtn").addEventListener("click", () => openDd($("sysBtn"), Object.entries(SYS).map(([k, v]) => ({ value: k, label: v.title })), sys, v => {
+    if (v === sys) return;
+    $("sysSelect").value = v;
     $("sysSelect").dispatchEvent(new Event("change"));
-  });
+  }));
   $("sysSelect").addEventListener("change", e => { sys = e.target.value; store.set("sys", sys); fmt = store.get("fmt_" + sys, "deg"); zsel = store.get("zone_" + sys, "auto"); applySys(); toast(`Koordinata tizimi: ${SYS[sys].title}`); });
   $("zoneSelect").addEventListener("change", e => { zsel = e.target.value; store.set("zone_" + sys, zsel); applySys(); });
   $("coordFmt").addEventListener("change", e => { fmt = e.target.value; store.set("fmt_" + sys, fmt); applySys(); });
@@ -598,33 +627,37 @@
   let wb = (window.WAYBACK || []).slice();
   const histLayer = new ol.layer.Tile({ zIndex: 5, visible: false, preload: 1 });
   map.addLayer(histLayer);
-  let swipe = 0.5;
-  function fillHist(keep) {
-    const years = [...new Set(wb.map(r => r[1].slice(0, 4)))];
-    $("histSelect").innerHTML = years.map(y => `<optgroup label="${y}">${wb.filter(r => r[1].startsWith(y)).map(r => `<option value="${r[0]}">${r[1].split("-").reverse().join(".")}</option>`).join("")}</optgroup>`).join("");
-    if (keep && wb.some(r => String(r[0]) === keep)) $("histSelect").value = keep;
-  }
+  let swipe = 0.5, histId = null;
+  const nice = d => d.split("-").reverse().join(".");
   function setHist(id) {
     const r = wb.find(x => String(x[0]) === String(id));
     if (!r) return;
-    $("histSelect").value = String(r[0]);
+    histId = String(r[0]);
     histLayer.setSource(new ol.source.XYZ({ url: WB_URL(r[0]), maxZoom: 19, attributions: `Esri World Imagery Wayback ${r[1]}` }));
+    histLayer.setVisible(true);
+    $("history").hidden = false;
+    $("histPick").firstChild.textContent = nice(r[1]);
+    $("histVal").textContent = nice(r[1]);
+    $("histBtn").setAttribute("aria-pressed", "true");
+    $("swipeBar").hidden = !$("histSwipe").checked;
     store.set("histId", r[0]);
-  }
-  function openHist(on) {
-    $("history").hidden = !on;
-    $("histBtn").setAttribute("aria-pressed", String(on));
-    histLayer.setVisible(on);
-    $("swipeBar").hidden = !(on && $("histSwipe").checked);
-    if (on && !histLayer.getSource()) setHist(store.get("histId", wb.find(r => r[1] < "2019")?.[0] ?? wb[0]?.[0]));
     map.render();
   }
-  fillHist();
-  $("histBtn").addEventListener("click", () => openHist($("history").hidden));
-  $("histClose").addEventListener("click", () => openHist(false));
-  $("histSelect").addEventListener("change", e => setHist(e.target.value));
+  function histOff() {
+    histId = null;
+    histLayer.setVisible(false);
+    $("history").hidden = true; $("swipeBar").hidden = true;
+    $("histVal").textContent = "Tarixiy suratlar";
+    $("histBtn").setAttribute("aria-pressed", "false");
+  }
+  const histItems = () => [{ value: "off", label: "Hozirgi surat (o'chirish)", cls: "off" }]
+    .concat(wb.map(r => ({ value: r[0], label: nice(r[1]), group: r[1].slice(0, 4) + "-yil" })));
+  const pickHist = anchor => openDd(anchor, histItems(), histId ?? "off", v => (v === "off" ? histOff() : setHist(v)));
+  $("histBtn").addEventListener("click", () => pickHist($("histBtn")));
+  $("histPick").addEventListener("click", () => pickHist($("histPick")));
+  $("histClose").addEventListener("click", histOff);
   // ‹ — eskiroq, › — yangiroq
-  const step = d => { const i = wb.findIndex(r => String(r[0]) === $("histSelect").value); const j = i - d; if (j >= 0 && j < wb.length) setHist(wb[j][0]); };
+  const step = d => { const i = wb.findIndex(r => String(r[0]) === histId); const j = i - d; if (j >= 0 && j < wb.length) setHist(wb[j][0]); };
   $("histPrev").addEventListener("click", () => step(-1));
   $("histNext").addEventListener("click", () => step(1));
   $("histOp").addEventListener("input", e => histLayer.setOpacity(+e.target.value));
@@ -650,7 +683,7 @@
   // Yangi relizlar ro'yxatini olishga urinish (bo'lmasa ichki ro'yxat ishlatiladi)
   fetch("https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json").then(r => r.json()).then(d => {
     const L = Object.entries(d).map(([k, v]) => [+k, (/(\d{4}-\d{2}-\d{2})/.exec(v.itemTitle) || [])[1]]).filter(r => r[1]).sort((a, b) => b[1].localeCompare(a[1]));
-    if (L.length >= wb.length) { const keep = $("histSelect").value; wb = L; fillHist(keep); }
+    if (L.length >= wb.length) wb = L;
   }).catch(() => {});
 
   render();
