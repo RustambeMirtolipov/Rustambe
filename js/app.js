@@ -178,6 +178,7 @@
         <label>Qalinlik <input type="range" min="0.5" max="8" step="0.5" value="${admSt[it.adm].width}" data-act="awidth" aria-label="Chiziq qalinligi"><output>${admSt[it.adm].width}</output></label>
         <label class="h-chk"><input type="checkbox" ${admSt[it.adm].dash ? "checked" : ""} data-act="adash"> Uzuq chiziq</label>
         <button type="button" class="linkbtn" data-act="areset">Asl holi</button></div>` : ""}
+      ${it.re ? `<div class="stylerow"><span>Tizim</span><button type="button" class="dd-btn light sm" data-act="recrs" title="Koordinata tizimini o'zgartirish">${esc(it.re.title)}</button></div>` : ""}
       <div class="opacity">Shaffoflik <input type="range" min="0" max="1" step="0.05" value="${it.layer.getOpacity()}" data-act="op" aria-label="Shaffoflik"></div></div>` : "";
     return `<div class="item" data-sec="${sec.id}" data-id="${it.id}">
       <input type="${type}" name="${sec.id}" ${vis ? "checked" : ""} id="chk_${it.id}" data-act="vis">
@@ -233,6 +234,10 @@
     if (act === "areset") return setAdm(it, { ...ADM_DEF[it.adm] }, true);
     if (act === "opts") { opened.has(it.id) ? opened.delete(it.id) : opened.add(it.id); return render(); }
     if (act === "zoom" && it.extent) map.getView().fit(it.extent, { padding: [40, 40, 40, 40], maxZoom: 19, duration: 400 });
+    if (act === "recrs") {
+      const items = CRS.LIST.filter(c => c.code !== "EPSG:3857").map(c => ({ value: c.code, label: c.title, group: /^EPSG:326/.test(c.code) ? "WGS-84 UTM" : /284|GK/.test(c.code) ? "SK-42 Gauss-Kryuger" : "Geografik" }));
+      return openDd(t, items, it.re.code, v => reproject(sec, it, v));
+    }
     if (act === "del") {
       map.removeLayer(it.layer);
       (it.urls || []).forEach(u => URL.revokeObjectURL(u));
@@ -240,6 +245,21 @@
       render();
     }
   });
+  async function reproject(sec, it, code) {
+    if (code === it.re.code) return;
+    const r = it.re.r, idx = sec.items.indexOf(it);
+    if (r.kind === "vector") r.geojson = JSON.parse(JSON.stringify(r.orig));
+    r.forceCrs = code;
+    const zm = /GK(\d+)$|^EPSG:326(\d\d)$|^EPSG:284(\d\d)$/.exec(code);
+    if (zm) store.set("lastZone", zm[2] ? { s: "wgs", z: +zm[2] } : { s: "sk42", z: +(zm[1] || zm[3]) });
+    map.removeLayer(it.layer); (it.urls || []).forEach(u => URL.revokeObjectURL(u));
+    sec.items.splice(idx, 1);
+    try {
+      const a = await addResult(r, sec);
+      const ni = sec.items.shift(); sec.items.splice(idx, 0, ni); opened.add(ni.id); render();
+      toast(`<b>${esc(r.name)}</b>: ${esc(ni.re.title)}${a?.warn?.length ? " — " + esc(a.warn.join("; ")) : ""}`, !!a?.warn?.length);
+    } catch (e) { toast("Xato: " + esc(e.message), true); }
+  }
   tree.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && /^(toggle|sub)$/.test(e.target.dataset.act)) { e.preventDefault(); e.target.click(); } });
   tree.addEventListener("change", e => {
     const t = e.target, row = t.closest(".item");
@@ -339,6 +359,52 @@
   }
   fileInput.addEventListener("change", () => { if (fileInput.files.length) handleFiles([...fileInput.files], pendingSec); });
 
+  // Zona raqamisiz X,Y: barcha nomzod tizimlarda (SK-42 GK 10–13, UTM 40–43N) sinab ko'ramiz —
+  // nuqtalar O'zbekiston chegarasiga to'liq tushadiganlari qoladi; fayl nomidagi zona, tanlangan tizim
+  // va xarita markaziga yaqinlik bo'yicha eng mosi olinadi.
+  const uzGeom = () => adm0.getSource().getFeatures()[0]?.getGeometry();
+  function samplePts(r) {
+    if (r.kind !== "vector") { const e = r.extent; return [[e[0], e[1]], [e[2], e[3]], [e[0], e[3]], [e[2], e[1]], r.sample]; }
+    const out = [], fs = r.geojson.features, step = Math.max(1, Math.floor(fs.length / 40));
+    const first = c => (typeof c[0] === "number" ? c : first(c[0]));
+    for (let i = 0; i < fs.length && out.length < 60; i += step) { const c = fs[i].geometry?.coordinates; if (c) out.push(first(c)); }
+    return out;
+  }
+  function autoZone(r) {
+    const g = uzGeom(); if (!g) return null;
+    const pts = samplePts(r).filter(p => p && isFinite(p[0]) && isFinite(p[1]));
+    if (!pts.length) return null;
+    const nm = (r.name || "").toLowerCase();
+    const zm = /(?:utm|zona|zone|зона|z)[\s_-]*(\d{2})|(\d{2})[\s_-]*(?:zona|zone|зона|n\b)/.exec(nm);
+    const zHint = zm ? +(zm[1] || zm[2]) : null;
+    // Mo'ljal: avval yuklangan qatlamlar yonida, bo'lmasa (yaqinlashtirilgan bo'lsa) xarita markazi
+    let c = ol.proj.toLonLat(map.getView().getCenter()), refBonus = map.getView().getZoom() >= 8;
+    const ext = ol.extent.createEmpty();
+    sections.filter(x => x.upload).forEach(x => x.items.forEach(i => i.extent && isFinite(i.extent[0]) && ol.extent.extend(ext, i.extent)));
+    if (!ol.extent.isEmpty(ext)) { c = ol.proj.toLonLat(ol.extent.getCenter(ext)); refBonus = true; }
+    const last = store.get("lastZone", null); // oxirgi ishlatilgan zona (aniq aniqlangan yoki qo'lda tanlangan)
+    const cands = [...[10, 11, 12, 13].map(z => ({ code: `SK42:GK${z}`, s: "sk42", z })), ...[40, 41, 42, 43].map(z => ({ code: `EPSG:326${z}`, s: "wgs", z }))];
+    const ok = [];
+    for (const k of cands) {
+      const t = proj4(k.code, "EPSG:4326");
+      let inside = 0, sx = 0, sy = 0;
+      for (const p of pts) { const ll = t.forward([p[0], p[1]]); sx += ll[0]; sy += ll[1]; if (g.intersectsCoordinate(ol.proj.fromLonLat(ll))) inside++; }
+      if (inside / pts.length < 0.9) continue;
+      const lon = sx / pts.length, lat = sy / pts.length;
+      let score = Math.hypot(lon - c[0], lat - c[1]);
+      if (k.s !== sys) score += 0.01;            // tanlangan tizim ustun (bir xil joyda)
+      if (!refBonus) score *= 0.2;                // butun respublika ko'rinib turibdi — markaz kuchsiz mo'ljal
+      if (last && last.s === k.s && last.z === k.z && !refBonus) score -= 5;
+      if (zHint && (zHint === k.z)) score -= 100; // fayl nomida zona ko'rsatilgan
+      ok.push({ ...k, score, title: CRS.LIST.find(x => x.code === k.code).title });
+    }
+    if (!ok.length) return null;
+    ok.sort((a, b) => a.score - b.score);
+    const best = ok[0];
+    const alt = [...new Set(ok.filter(o => o.s === best.s && o.z !== best.z).map(o => o.z + (best.s === "sk42" ? "-zona" : "N")))].join(", ");
+    return { code: best.code, title: best.title, alt };
+  }
+
   async function resolveCrs(r, sec) {
     const isVec = r.kind === "vector";
     const fields = isVec && sec.split === true && r.geojson.features.length ? splitFields(r.geojson.features) : null;
@@ -347,13 +413,20 @@
     if (!prjInfo && r.epsg && proj4.defs(r.epsg)) prjInfo = { code: r.epsg, title: r.epsg === "EPSG:4326" ? "WGS-84 (gradus)" : r.epsg, warn: [] };
     if (prjInfo && !fields) return { code: prjInfo.code, title: prjInfo.title, warn };
 
+    if (r.forceCrs) { const reg = CRS.register(r.forceCrs); return { code: reg.code, title: reg.title, warn: reg.warn }; }
     // .prj yo'q: koordinatalarga qarab tizim va zonani aniqlaymiz
     const det = prjInfo ? null : CRS.detect(r.sample?.[0], r.sample?.[1]);
     if (det?.swap && isVec) { CRS.swapXY(r.geojson); r.sample = [r.sample[1], r.sample[0]]; warn.push("X va Y o'rni almashtirildi"); }
+    if (det?.kind === "plain" && !fields) {
+      const pick = autoZone(r);
+      if (pick) return { code: pick.code, title: pick.title, auto: true,
+        warn: warn.concat([`zona raqami yo'q — joylashuv bo'yicha ${pick.title} tanlandi${pick.alt ? ` (boshqa mumkin: ${pick.alt})` : ""}. Noto'g'ri bo'lsa qatlam ⚙ → Tizim`]) };
+    }
     const zNow = sys === "sk42" ? pickZone(gkZone(centerLon())) : pickZone(zoneOf(centerLon()));
     const def = sys === "sk42" ? `SK42:GK${zNow}` : `EPSG:326${zNow}`;
     if (det?.sure && (!det.swap || isVec) && !fields) {
       const t = CRS.LIST.find(c => c.code === det.code)?.title || det.code;
+      if (det.kind === "gk") store.set("lastZone", { s: "sk42", z: det.zone });
       return { code: det.code, title: t, warn: warn.concat([`tizim avtomatik aniqlandi: ${t}`]) };
     }
     const guess = det?.code || def;
@@ -399,6 +472,8 @@
     if (!crs) return null;
     const color = sec.id === "imp" ? PALETTE[(sec.items.length + 2) % PALETTE.length] : sec.color;
     let item;
+    const canRe = !r.prj || r.forceCrs;
+    if (canRe && r.kind === "vector" && !r.orig) r.orig = JSON.parse(JSON.stringify(r.geojson));
     if (r.kind === "vector") {
       CRS.geojsonToWgs(r.geojson, crs.code);
       const feats = gjFmt.readFeatures(r.geojson);
@@ -434,6 +509,7 @@
       item = { id: ++uid, title: r.name, layer, color, extent: ext, urls: [url], meta: `${crs.title} · ${r.size.join("×")} px` };
       crs.warn = crs.warn.concat(r.warn || []);
     }
+    if (canRe) item.re = { r, code: crs.code, title: crs.title };
     map.addLayer(item.layer);
     sec.items.unshift(item);
     if (collapsed.delete(sec.id)) store.set("collapsed", [...collapsed]);

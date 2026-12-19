@@ -224,3 +224,4 @@ body.dragging #dropHint{display:grid}
 #top{gap:10px}
 .logo svg{width:26px;height:26px}
 @media(max-width:1100px){.brand .author{display:none}}
+.dd-btn.sm{font-size:12px;min-height:26px;padding:2px 8px;text-align:left;white-space:normal;line-height:1.25}
