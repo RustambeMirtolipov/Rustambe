@@ -8,7 +8,7 @@
   // Brauzerda o'qib bo'lmaydigan formatlar uchun tushuntirish
   const NOTE = {
     dwg: "DWG — AutoCAD'ning yopiq formati, brauzerda o'qilmaydi. AutoCAD'da Save As → \"AutoCAD DXF\" qilib, .dxf ni yuklang",
-    map: "Panorama (.map) xaritasi brauzerda o'qilmaydi — Panorama'da Fayl → Eksport orqali .shp (yoki .dxf, .kml) ga saqlab yuklang",
+    map: "Panorama .map uchun yonidagi fayllar ham kerak (.hdr, .dat, .sem va .rsc) — butun papkani .zip qilib yuklang",
     tab: "MapInfo .tab hozircha o'qilmaydi — MapInfo'da .shp yoki .kml ga eksport qiling",
     gdb: "ArcGIS geobazasi (.gdb) brauzerda o'qilmaydi — ArcGIS'da qatlamni .shp yoki .kml ga eksport qiling",
     lyr: "ArcGIS .lyr faqat uslub fayli, ichida ma'lumot yo'q — asl .shp ni yuklang",
@@ -36,7 +36,7 @@
           if (ext(z.name) === "zip") { notes.push(`${short(z.name)}: zip ichidagi zip ochilmaydi`); continue; }
           out.push({ name: short(z.name), blob: () => z.async("blob"), text: () => z.async("string"), buf: () => z.async("arraybuffer") });
         }
-      } else if (NOTE[e]) {
+      } else if (NOTE[e] && !(e === "map" && files.some(g => /\.(hdr|dat)$/i.test(g.name)))) {
         notes.push(`${f.name}: ${NOTE[e]}`);
       } else if (e === "rar") {
         notes.push(`${f.name}: .rar hozircha qo'llab-quvvatlanmaydi — .zip ga o'tkazib yuklang`);
@@ -280,6 +280,118 @@
     return r;
   }
 
+  /* ---------- GIS Panorama: .sit/.map (+ .shd/.hdr, .sda/.dat, .sse/.sem, klassifikator .rsc) ---------- */
+  const PAN = { pass: ["sit", "map"], hdr: ["shd", "hdr"], dat: ["sda", "dat"], sem: ["sse", "sem"] };
+  const isPan = p => PAN.pass.some(x => p[x]) && PAN.hdr.some(x => p[x]) && PAN.dat.some(x => p[x]);
+  function rscNames(buf) {
+    // klassifikator: 112 baytli obyekt yozuvlari, ichki kod → nomi
+    const dv = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder("windows-1251"), out = {};
+    const str = (o, n) => { let e = o; while (e < o + n && u8[e]) e++; return dec.decode(u8.subarray(o, e)); };
+    // birinchi yozuvni izlaymiz: incode=1, keyin 2, 3 … 112 bayt oralig'ida
+    for (let T = 64; T < Math.min(buf.byteLength - 336, 200000); T += 4) {
+      if (dv.getUint32(T, true) === 1 && dv.getUint32(T + 112, true) === 2 && dv.getUint32(T + 224, true) === 3 && /^[A-Z0-9_]/.test(String.fromCharCode(u8[T + 8]))) {
+        for (let i = 0; T + i * 112 + 112 <= buf.byteLength; i++) {
+          const o = T + i * 112;
+          if (dv.getUint32(o, true) !== i + 1) break;
+          out[i + 1] = { kod: dv.getUint32(o + 4, true), nomi: str(o + 40, 32) || str(o + 8, 32) };
+        }
+        break;
+      }
+    }
+    return out;
+  }
+  const SEM_NAME = { 4: "H", 9: "Nomi", 1: "Kod" };
+  function panSem(dv, u8, o, dec) {
+    const props = {};
+    if (!o || o + 4 > dv.byteLength || dv.getUint16(o, true) !== 0x7fff) return props;
+    const end = Math.min(dv.byteLength, o + dv.getUint16(o + 2, true));
+    let p = o + 4;
+    while (p + 4 <= end) {
+      const code = dv.getUint16(p, true), type = u8[p + 2], sz = u8[p + 3]; p += 4;
+      let v, n = sz;
+      if (type === 0 || type === 126) { n = type === 126 ? sz + 1 : sz; let e = p; while (e < p + n && u8[e]) e++; v = dec.decode(u8.subarray(p, e)); }
+      else if (type === 127) { n = sz * 2 + 2; v = new TextDecoder("utf-16le").decode(u8.subarray(p, p + sz * 2)); }
+      else if (type === 1) v = dv.getInt8(p);
+      else if (type === 2) v = dv.getInt16(p, true);
+      else if (type === 4) v = dv.getInt32(p, true);
+      else if (type === 8) v = +dv.getFloat64(p, true).toFixed(3);
+      else break; // noma'lum tur — qolganini o'tkazib yuboramiz
+      p += n;
+      if (code >= 0x8000 || code === 12800) continue; // ichki xizmat kodlari
+      props[SEM_NAME[code] || "S" + code] = v;
+    }
+    return props;
+  }
+  async function readPanorama(b, rscBuf) {
+    const p = b.parts, pk = k => p[PAN[k].find(x => p[x])];
+    const [pas, hdr, dat] = await Promise.all([pk("pass").buf(), pk("hdr").buf(), pk("dat").buf()]);
+    const sem = pk("sem") ? await pk("sem").buf() : null;
+    const P = new DataView(pas), H = new DataView(hdr), D = new DataView(dat), S = sem ? new DataView(sem) : null, SU = sem ? new Uint8Array(sem) : null, DU = new Uint8Array(dat);
+    const dec = new TextDecoder("windows-1251");
+    const names = rscBuf ? rscNames(rscBuf) : {};
+    // Pasport: chegaralar (X,Y), ellipsoid va datum parametrlari
+    const box = [48, 56, 64, 72].map(o => P.getFloat64(o, true));
+    const a = pas.byteLength > 624 ? P.getFloat64(616, true) : 0;
+    const tw = pas.byteLength > 608 ? [552, 560, 568, 576, 584, 592, 600].map(o => P.getFloat64(o, true)) : null;
+    const n = Math.floor((hdr.byteLength - 48) / 48);
+    if (n <= 0 || n > 5e6) throw new Error("Panorama sarlavha fayli o'qilmadi");
+    const LOC = ["Chiziq", "Maydon", "Nuqta", "Yozuv", "Vektor", "Shablon"];
+    const feats = [];
+    let skip = 0;
+    for (let i = 0; i < n; i++) {
+      const r = 48 + i * 48;
+      const f2 = H.getUint32(r + 8, true), loc = f2 & 0xff, inc = f2 >>> 16;
+      const so = H.getUint32(r + 36, true), mo = H.getUint32(r + 40, true);
+      if (mo + 16 > dat.byteLength) { skip++; continue; }
+      const sig = D.getUint16(mo, true), len = D.getUint32(mo + 4, true);
+      const dim = sig === 0x7ff8 ? 3 : sig === 0x7ffc ? 2 : 0;
+      if (!dim || len < 16 || mo + len > dat.byteLength) { skip++; continue; }
+      const nsub = D.getUint16(mo + 12, true), np = D.getUint16(mo + 14, true), st = dim * 8;
+      const read = (o, k) => { const a2 = []; for (let j = 0; j < k; j++) { const q = o + j * st; a2.push([D.getFloat64(q + 8, true), D.getFloat64(q, true)]); } return a2; }; // [Y(sharq), X(shimol)]
+      let o = mo + 16;
+      const parts = [read(o, np)]; o += np * st;
+      let h0 = dim === 3 && np ? D.getFloat64(mo + 32, true) : null;
+      for (let k = 0; k < nsub && o + 4 <= mo + len; k++) { const c = D.getUint16(o + 2, true); o += 4; parts.push(read(o, c)); o += c * st; }
+      if (!parts[0].length) { skip++; continue; }
+      const props = { Turi: LOC[loc] || "?", Klass: names[inc]?.nomi || (inc ? "Kod " + inc : "Klassifikatsiyasiz"), ...(S ? panSem(S, SU, so, dec) : {}) };
+      if (h0 != null && isFinite(h0) && props.H == null && Math.abs(h0) > 1e-9 && Math.abs(h0) < 9000) props.H = +h0.toFixed(3);
+      let geometry;
+      if (loc === 3) {
+        // yozuv: nuqtalardan keyin matn
+        let e = o + 1; while (e < mo + len && DU[e]) e++;
+        const t = dec.decode(DU.subarray(o + 1, e)).trim();
+        if (!t) { skip++; continue; }
+        props.Matn = t; props.__label = t; props.__text = 1;
+        geometry = { type: "Point", coordinates: parts[0][0] };
+      } else if (loc === 2 || (loc === 4 && parts[0].length <= 2) || parts[0].length === 1) {
+        geometry = { type: "Point", coordinates: parts[0][0] };
+        if (props.H != null) props.__label = String(props.H);
+      } else if (loc === 1) {
+        const rings = parts.filter(q => q.length >= 3).map(q => { const a2 = q.slice(); const f = a2[0], l = a2.at(-1); if (f[0] !== l[0] || f[1] !== l[1]) a2.push(f.slice()); return a2; });
+        if (!rings.length) { skip++; continue; }
+        geometry = { type: "Polygon", coordinates: rings };
+      } else {
+        const ls = parts.filter(q => q.length >= 2);
+        if (!ls.length) { skip++; continue; }
+        geometry = ls.length === 1 ? { type: "LineString", coordinates: ls[0] } : { type: "MultiLineString", coordinates: ls };
+      }
+      feats.push({ type: "Feature", properties: props, geometry });
+    }
+    const r = vecResult(b.name, { type: "FeatureCollection", features: feats }, { fmt: "Panorama", splitBy: "Klass" });
+    // Krasovskiy + Y oldida zona raqami bo'lsa — tizimni pasportdan quramiz
+    const zone = Math.floor(Math.max(box[1], box[3]) / 1e6);
+    if (Math.abs(a - 6378245) < 1 && zone >= 1 && zone <= 60 && box[1] > 1e6) {
+      // Panorama parametrlari "coordinate frame" ko'rinishida — proj4 uchun burilish ishoralari almashtiriladi
+      const okTw = tw && tw.every(isFinite) && Math.abs(tw[0]) < 1000 && Math.abs(tw[0]) + Math.abs(tw[1]) > 1;
+      const t = okTw ? [tw[0], tw[1], tw[2], -tw[3], -tw[4], -tw[5], +(tw[6] * 1e6).toFixed(4)].map(v => +(+v).toFixed(4)).join(",") : null;
+      r.prj = `+proj=tmerc +lat_0=0 +lon_0=${zone * 6 - 3} +k=1 +x_0=${zone * 1e6 + 5e5} +y_0=0 +ellps=krass ${t ? "+towgs84=" + t : ""} +units=m +no_defs`;
+      r.crsTitle = `SK-42 Gauss-Kryuger ${zone}-zona (Panorama pasportidan)`;
+    }
+    if (skip) r.warn = [`${skip} ta obyekt o'qilmadi`];
+    r.count = feats.length;
+    return r;
+  }
+
   /* ---------- TXT / CSV / Excel: nuqtalar (No, X, Y, H) ---------- */
   let xlsxLoading;
   const needXlsx = () => window.XLSX ? Promise.resolve() : xlsxLoading || (xlsxLoading = loadJs("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"));
@@ -369,6 +481,8 @@
     const list = await expand(files, notes);
     const bundles = bundle(list);
     const results = [];
+    const rscF = list.find(f => ext(f.name) === "rsc");
+    let rscBuf = null;
     for (const b of bundles) {
       const p = b.parts;
       try {
@@ -376,6 +490,10 @@
         const prj = p.prj ? await p.prj.text() : null;
         const add = r => { if (prj && !r.sure) r.prj = prj; results.push(r); };
         if (p.shp) results.push(await readVector(b));
+        else if (isPan(p)) {
+          if (rscF && !rscBuf) rscBuf = await rscF.buf();
+          results.push(await readPanorama(b, rscBuf));
+        }
         else if (vk) {
           // bir xil nomli bir nechta format (masalan joy.kml va joy.kmz) — har biri alohida
           const ks = VEC.filter(x => p[x]), many = ks.length > 1;

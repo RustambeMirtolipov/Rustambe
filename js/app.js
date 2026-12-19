@@ -343,7 +343,7 @@
     const isVec = r.kind === "vector";
     const fields = isVec && sec.split === true && r.geojson.features.length ? splitFields(r.geojson.features) : null;
     let prjInfo = null, warn = [];
-    if (r.prj) { try { prjInfo = CRS.register(r.prj); warn = prjInfo.warn; } catch (e) { warn.push(".prj o'qilmadi: " + e.message); } }
+    if (r.prj) { try { prjInfo = CRS.register(r.prj); warn = prjInfo.warn; if (r.crsTitle) prjInfo.title = r.crsTitle; } catch (e) { warn.push(".prj o'qilmadi: " + e.message); } }
     if (!prjInfo && r.epsg && proj4.defs(r.epsg)) prjInfo = { code: r.epsg, title: r.epsg === "EPSG:4326" ? "WGS-84 (gradus)" : r.epsg, warn: [] };
     if (prjInfo && !fields) return { code: prjInfo.code, title: prjInfo.title, warn };
 
