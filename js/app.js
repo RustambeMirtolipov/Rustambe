@@ -494,6 +494,7 @@
   }
   function applySys() {
     $("sysSelect").value = sys;
+    document.querySelectorAll(".seg [data-sys]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sys === sys)));
     document.querySelector(".crs-badge").textContent = SYS[sys].title;
     $("portalSub").textContent = C.subtitle.replace(/WGS-84|SK-42/, SYS[sys].title);
     const f = SYS[sys].fmts;
@@ -509,6 +510,12 @@
     if (lastLL) showCoords(lastLL);
     if ($("popup").classList.contains("open") && popupLL) coordPopup(ol.proj.fromLonLat(popupLL));
   }
+  document.querySelector(".seg").addEventListener("click", e => {
+    const b = e.target.closest("[data-sys]");
+    if (!b || b.dataset.sys === sys) return;
+    $("sysSelect").value = b.dataset.sys;
+    $("sysSelect").dispatchEvent(new Event("change"));
+  });
   $("sysSelect").addEventListener("change", e => { sys = e.target.value; store.set("sys", sys); fmt = store.get("fmt_" + sys, "deg"); zsel = store.get("zone_" + sys, "auto"); applySys(); toast(`Koordinata tizimi: ${SYS[sys].title}`); });
   $("zoneSelect").addEventListener("change", e => { zsel = e.target.value; store.set("zone_" + sys, zsel); applySys(); });
   $("coordFmt").addEventListener("change", e => { fmt = e.target.value; store.set("fmt_" + sys, fmt); applySys(); });
@@ -585,6 +592,66 @@
     coordPopup(p);
   });
   applySys();
+
+  /* ---------- Tarixiy sputnik suratlari (Esri World Imagery Wayback) ---------- */
+  const WB_URL = id => `https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/${id}/{z}/{y}/{x}`;
+  let wb = (window.WAYBACK || []).slice();
+  const histLayer = new ol.layer.Tile({ zIndex: 5, visible: false, preload: 1 });
+  map.addLayer(histLayer);
+  let swipe = 0.5;
+  function fillHist(keep) {
+    const years = [...new Set(wb.map(r => r[1].slice(0, 4)))];
+    $("histSelect").innerHTML = years.map(y => `<optgroup label="${y}">${wb.filter(r => r[1].startsWith(y)).map(r => `<option value="${r[0]}">${r[1].split("-").reverse().join(".")}</option>`).join("")}</optgroup>`).join("");
+    if (keep && wb.some(r => String(r[0]) === keep)) $("histSelect").value = keep;
+  }
+  function setHist(id) {
+    const r = wb.find(x => String(x[0]) === String(id));
+    if (!r) return;
+    $("histSelect").value = String(r[0]);
+    histLayer.setSource(new ol.source.XYZ({ url: WB_URL(r[0]), maxZoom: 19, attributions: `Esri World Imagery Wayback ${r[1]}` }));
+    store.set("histId", r[0]);
+  }
+  function openHist(on) {
+    $("history").hidden = !on;
+    $("histBtn").setAttribute("aria-pressed", String(on));
+    histLayer.setVisible(on);
+    $("swipeBar").hidden = !(on && $("histSwipe").checked);
+    if (on && !histLayer.getSource()) setHist(store.get("histId", wb.find(r => r[1] < "2019")?.[0] ?? wb[0]?.[0]));
+    map.render();
+  }
+  fillHist();
+  $("histBtn").addEventListener("click", () => openHist($("history").hidden));
+  $("histClose").addEventListener("click", () => openHist(false));
+  $("histSelect").addEventListener("change", e => setHist(e.target.value));
+  // ‹ — eskiroq, › — yangiroq
+  const step = d => { const i = wb.findIndex(r => String(r[0]) === $("histSelect").value); const j = i - d; if (j >= 0 && j < wb.length) setHist(wb[j][0]); };
+  $("histPrev").addEventListener("click", () => step(-1));
+  $("histNext").addEventListener("click", () => step(1));
+  $("histOp").addEventListener("input", e => histLayer.setOpacity(+e.target.value));
+  $("histSwipe").addEventListener("change", e => { $("swipeBar").hidden = !e.target.checked; placeSwipe(); map.render(); });
+  // Solishtirish: chiziqdan chapda — tarixiy surat, o'ngda — hozirgi fon
+  function placeSwipe() { $("swipeBar").style.left = swipe * 100 + "%"; }
+  histLayer.on("prerender", e => {
+    if (!$("histSwipe").checked) return;
+    const ctx = e.context, [w, h] = map.getSize(), x = w * swipe;
+    const tl = ol.render.getRenderPixel(e, [0, 0]), tr = ol.render.getRenderPixel(e, [x, 0]),
+          bl = ol.render.getRenderPixel(e, [0, h]), br = ol.render.getRenderPixel(e, [x, h]);
+    ctx.save(); ctx.beginPath(); ctx.moveTo(tl[0], tl[1]); ctx.lineTo(bl[0], bl[1]); ctx.lineTo(br[0], br[1]); ctx.lineTo(tr[0], tr[1]); ctx.closePath(); ctx.clip();
+  });
+  histLayer.on("postrender", e => { if ($("histSwipe").checked) e.context.restore(); });
+  $("swipeBar").addEventListener("pointerdown", e => {
+    e.preventDefault();
+    const box = $("map").getBoundingClientRect();
+    const mv = ev => { swipe = Math.min(1, Math.max(0, (ev.clientX - box.left) / box.width)); placeSwipe(); map.render(); };
+    const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); };
+    addEventListener("pointermove", mv); addEventListener("pointerup", up);
+  });
+  placeSwipe();
+  // Yangi relizlar ro'yxatini olishga urinish (bo'lmasa ichki ro'yxat ishlatiladi)
+  fetch("https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json").then(r => r.json()).then(d => {
+    const L = Object.entries(d).map(([k, v]) => [+k, (/(\d{4}-\d{2}-\d{2})/.exec(v.itemTitle) || [])[1]]).filter(r => r[1]).sort((a, b) => b[1].localeCompare(a[1]));
+    if (L.length >= wb.length) { const keep = $("histSelect").value; wb = L; fillHist(keep); }
+  }).catch(() => {});
 
   render();
   window.geoportal = { map, sections }; // konsoldan tekshirish uchun
