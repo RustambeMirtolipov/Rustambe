@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.11.0/ol.css">
-<link rel="stylesheet" href="css/style.css?v=6">
+<link rel="stylesheet" href="css/style.css?v=7">
 </head>
 <body>
 <header id="top">
@@ -49,8 +49,11 @@
   </aside>
   <section id="mapWrap">
     <div id="map"></div>
+
+    <div id="bottomBar">
     <div id="coords"><select id="coordFmt" aria-label="Koordinata ko'rinishi"></select><select id="zoneSelect" aria-label="Zona" hidden></select><span id="cText">—</span></div>
-    <div id="scaleBox"><button id="scaleBtn" type="button" title="Masshtab — bosib standart masshtabni tanlang" aria-label="Masshtab">1:—</button><div id="scaleLine"></div></div>
+      <div id="scaleBox"><button id="scaleBtn" type="button" title="Masshtab — bosib standart masshtabni tanlang" aria-label="Masshtab">1:—</button><div id="scaleLine"></div></div>
+    </div>
     <div id="dropHint">Faylni shu yerga tashlang</div>
     <div id="popup" class="ol-popup"><button id="popupClose" class="iconbtn sm" aria-label="Yopish">×</button><div id="popupBody"></div></div>
     <div id="toast" role="status"></div>
@@ -119,13 +122,13 @@
 <script src="https://cdn.jsdelivr.net/npm/shpjs@6.2.0/dist/shp.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
-<script src="data/uz_boundaries.js?v=6"></script>
-<script src="data/wayback.js?v=6"></script>
-<script src="js/config.js?v=6"></script>
-<script src="js/crs.js?v=6"></script>
-<script src="js/loaders.js?v=6"></script>
-<script src="js/app.js?v=6"></script>
-<script src="js/draw.js?v=6"></script>
-<script src="js/polygons.js?v=6"></script>
+<script src="data/uz_boundaries.js?v=7"></script>
+<script src="data/wayback.js?v=7"></script>
+<script src="js/config.js?v=7"></script>
+<script src="js/crs.js?v=7"></script>
+<script src="js/loaders.js?v=7"></script>
+<script src="js/app.js?v=7"></script>
+<script src="js/draw.js?v=7"></script>
+<script src="js/polygons.js?v=7"></script>
 </body>
 </html>

@@ -123,7 +123,7 @@ body.panel-closed #panel{margin-left:calc(-1 * var(--panel-w))}
 .meta{font-size:11.5px;color:var(--muted)}
 
 /* Xarita ustidagi elementlar */
-#coords{position:absolute;left:10px;bottom:10px;background:rgba(11,31,75,.9);color:#fff;font:500 12.5px "Red Hat Text",system-ui,sans-serif;padding:4px 10px 4px 4px;border-radius:8px;display:flex;align-items:center;gap:10px;max-width:calc(100% - 140px)}
+#coords{position:static;background:rgba(11,31,75,.9);color:#fff;font:500 12.5px "Red Hat Text",system-ui,sans-serif;padding:4px 10px 4px 4px;border-radius:8px;display:flex;align-items:center;gap:10px;min-width:0;flex:0 1 auto}
 #coordFmt,#zoneSelect{font:600 12px "Red Hat Text",system-ui,sans-serif;background:#1d3270;color:#fff;border:0;border-radius:6px;padding:5px 6px;cursor:pointer}
 #cText{white-space:pre;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .ol-popup .copy{font:600 11.5px "Red Hat Text",system-ui,sans-serif;border:1px solid var(--line);background:transparent;color:var(--accent);border-radius:5px;padding:2px 8px;margin-top:3px;cursor:pointer}
@@ -240,9 +240,12 @@ body.dragging #dropHint{display:grid}
 #dlgText{white-space:pre-line}
 #scaleBtn{background:rgba(11,31,75,.85);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:6px;font:600 13px "Red Hat Text",system-ui,sans-serif;padding:3px 9px;cursor:pointer;font-variant-numeric:tabular-nums}
 #scaleBtn:hover{border-color:var(--accent);background:var(--accent)}
-#scaleBox{position:absolute;right:230px;bottom:10px;z-index:6;display:flex;align-items:center;gap:8px;background:rgba(11,31,75,.85);border-radius:8px;padding:4px 8px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+#scaleBox{flex:0 0 auto;display:flex;align-items:center;gap:8px;background:rgba(11,31,75,.85);border-radius:8px;padding:4px 8px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 #scaleBox #scaleBtn{background:transparent;border:1px solid rgba(255,255,255,.35)}
 #scaleBox #scaleBtn:hover{background:var(--accent);border-color:var(--accent)}
 #scaleLine .ol-scale-line{position:static;background:none;padding:0}
 #scaleLine .ol-scale-line-inner{color:#fff;border-color:#fff;font-size:11px}
-@media (max-width:900px){#scaleBox{right:8px;bottom:56px}}
+
+#bottomBar{position:absolute;left:10px;bottom:10px;right:210px;z-index:6;display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap-reverse;pointer-events:none}
+#bottomBar>*{pointer-events:auto}
+@media (max-width:760px){#bottomBar{right:10px}}
