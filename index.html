@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Mirtolipov Rustambek">
+<meta name="copyright" content="© 2026 Mirtolipov Rustambek. Barcha huquqlar himoyalangan.">
 <title>Geoportal</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;600&display=swap">
@@ -21,6 +23,7 @@
     <div>
       <h1 id="portalName">Geoportal</h1>
       <p id="portalSub">Elektron xarita portali · WGS-84</p>
+      <p class="author">Muallif va ishlab chiquvchi: <b>Mirtolipov Rustambek</b></p>
     </div>
   </div>
   <div class="sys"><span id="sysLbl">Koordinata tizimi</span>
@@ -42,6 +45,10 @@
     </div>
     <div id="layerTree"></div>
     <p class="panel-foot">Fayl yuklash: guruhdagi + tugmasi yoki faylni xaritaga tashlang. Barcha qatlamlar WGS-84 ga o'tkaziladi.</p>
+    <footer class="copy-foot">
+      <div class="cf-mark">RM</div>
+      <div><b>© 2026 Mirtolipov Rustambek</b><br>Geoportal muallifi va ishlab chiquvchisi.<br>Barcha huquqlar himoyalangan.</div>
+    </footer>
     <div id="panelResize" title="Panel kengligini o'zgartirish" aria-hidden="true"></div>
   </aside>
   <section id="mapWrap">
@@ -107,5 +114,6 @@
 <script src="js/loaders.js"></script>
 <script src="js/app.js"></script>
 <script src="js/draw.js"></script>
+<script src="js/polygons.js"></script>
 </body>
 </html>

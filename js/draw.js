@@ -30,12 +30,14 @@
     const m = measure(f);
     const keep = { Turi: f.get("Turi"), Nomi: f.get("Nomi") };
     f.setProperties({ ...keep, ...m }, true);
-    f.set("__label", f.get("Turi") === "Matn" ? f.get("Nomi") : (m.Maydon ? `${m.Maydon}\n${m.Perimetr}` : m.Uzunlik || ""));
+    const num = f.get("№");
+    f.set("__label", f.get("Turi") === "Matn" ? f.get("Nomi") : num ? `№${num}\n${m.Maydon}` : (m.Maydon ? `${m.Maydon}\n${m.Perimetr}` : m.Uzunlik || ""));
   }
   const labelOn = { v: true };
   const style = (f, res) => {
     const t = f.getGeometry().getType(), sel = selected.has(f);
     const col = sel ? "#00c2ff" : f.get("__color") || PINK;
+    const lw = f.get("№") ? 2.5 : 2.5;
     const out = [new ol.style.Style({
       stroke: new ol.style.Stroke({ color: col, width: sel ? 3.5 : 2.5 }),
       fill: new ol.style.Fill({ color: col + "33" }),
@@ -72,6 +74,7 @@
     last = s;
     try { localStorage.setItem("gp_drawings", s); } catch {}
     updateBtns();
+    G.draw?.changed?.();
   }
   function load(s) {
     restoring = true;
@@ -86,7 +89,7 @@
   last = snapshot();
   const undo = () => { if (!history.length) return; future.push(last); last = history.pop(); load(last); clearSel(); persist(); };
   const redo = () => { if (!future.length) return; history.push(last); last = future.pop(); load(last); clearSel(); persist(); };
-  const persist = () => { try { localStorage.setItem("gp_drawings", last); } catch {} updateBtns(); };
+  const persist = () => { try { localStorage.setItem("gp_drawings", last); } catch {} updateBtns(); G.draw?.changed?.(); };
 
   /* ---------- Asboblar ---------- */
   const TOOLS = [
@@ -182,6 +185,7 @@
       const f = e.feature;
       if (id === "circle") f.setGeometry(ol.geom.Polygon.fromCircle(f.getGeometry(), 72));
       f.set("Turi", NAMES[id], true);
+      if (f.getGeometry().getType() === "Polygon") G.polyHook?.(f);
       if (id === "text") {
         const txt = prompt("Matnni kiriting:", "");
         if (!txt) { setTimeout(() => src.removeFeature(f)); return; }
@@ -342,5 +346,5 @@
   });
 
   updateBtns();
-  G.draw = { src, layer, stop };
+  G.draw = { src, layer, stop, save, relabel, fmt, clean };
 }

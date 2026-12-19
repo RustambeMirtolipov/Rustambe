@@ -1,0 +1,262 @@
+/* "Poligonlar" bo'limi (chap panel): chizilgan poligonlar ro'yxati, ma'lumotlari, burilish nuqtalari
+   va belgilanganlarni .kml / .shp / Excel ko'rinishida eksport qilish. */
+{
+  const G = window.geoportal, map = G.map, $ = id => document.getElementById(id), esc = G.esc;
+  const D = G.draw, src = D.src;
+  const PALETTE = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#16a5a5", "#f032e6", "#9a6324", "#2f8f00", "#d4a017", "#0082c8", "#e0115f", "#7a5af8", "#ff6f3c"];
+
+  const store = { get(k, d) { try { return JSON.parse(localStorage.getItem("gp_" + k)) ?? d; } catch { return d; } },
+                  set(k, v) { try { localStorage.setItem("gp_" + k, JSON.stringify(v)); } catch {} } };
+  let colorMode = store.get("polyColor", null); // {mode:"random"|"single", color}
+  const open = new Set(store.get("polyOpen", [])), openPts = new Set(), checked = new Set();
+  let collapsed = store.get("polyCollapsed", false);
+
+  const polys = () => src.getFeatures().filter(f => f.getGeometry().getType() === "Polygon" && f.get("Turi") !== "Matn")
+    .sort((a, b) => (a.get("№") || 0) - (b.get("№") || 0));
+  const nextNum = () => Math.max(0, ...polys().map(f => f.get("№") || 0)) + 1;
+
+  /* ---------- Rang rejimi: birinchi poligonda bir marta so'raladi ---------- */
+  const POLY_TOOLS = ["polygon", "rect", "square", "ngon", "circle"];
+  function askColor() {
+    return new Promise(done => {
+      const box = document.createElement("div");
+      box.className = "modal";
+      box.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="pcT">
+        <h3 id="pcT">Poligonlar rangi</h3>
+        <p>Bir nechta poligon chizilganda qaysi rangda bo'lsin? Tanlov eslab qolinadi, keyin "Poligonlar" bo'limidan o'zgartirish mumkin.</p>
+        <label class="pc-opt"><input type="radio" name="pcm" value="random" checked> Har biri tasodifiy (har xil) rangda</label>
+        <label class="pc-opt"><input type="radio" name="pcm" value="single"> Hammasi bir xil rangda <input type="color" id="pcColor" value="${colorMode?.color || "#e0115f"}" aria-label="Rang"></label>
+        <div class="modal-actions"><button class="btn" type="button" id="pcOk">Tasdiqlash</button></div></div>`;
+      document.body.appendChild(box);
+      if (colorMode?.mode === "single") box.querySelector('[value="single"]').checked = true;
+      box.querySelector("#pcColor").addEventListener("input", () => { box.querySelector('[value="single"]').checked = true; });
+      box.querySelector("#pcOk").focus();
+      box.querySelector("#pcOk").onclick = () => {
+        colorMode = { mode: box.querySelector("[name=pcm]:checked").value, color: box.querySelector("#pcColor").value };
+        store.set("polyColor", colorMode); box.remove(); done(colorMode);
+      };
+    });
+  }
+  // Poligon asbobi birinchi marta bosilganda — avval rang so'raladi
+  $("drawbar").addEventListener("click", async e => {
+    const b = e.target.closest("[data-tool]");
+    if (!b || !POLY_TOOLS.includes(b.dataset.tool) || colorMode || b.getAttribute("aria-pressed") === "true") return;
+    e.stopPropagation();
+    await askColor();
+    b.click();
+  }, true);
+  const pickColor = n => colorMode?.mode === "single" ? colorMode.color : PALETTE[(n - 1) % PALETTE.length];
+
+  // draw.js yangi poligon tugaganda chaqiradi
+  G.polyHook = f => {
+    const n = nextNum();
+    f.set("№", n, true);
+    f.set("__color", pickColor(n), true);
+    lookup(f);
+  };
+
+  /* ---------- Hudud aniqlash (viloyat, tuman, MFY) ---------- */
+  const pending = new Set();
+  async function lookup(f) {
+    if (pending.has(f)) return;
+    pending.add(f);
+    try {
+      const r = await G.adminLookup(f.getGeometry().getInteriorPoint().getCoordinates().slice(0, 2));
+      f.setProperties({ Viloyat: r.viloyat || "—", Tuman: r.tuman || "—", MFY: r.mfy || "—" }, true);
+    } finally { pending.delete(f); D.save(false); }
+  }
+  // Raqami yoki hududi yo'q poligonlar (masalan, faylidan ochilganlar) uchun
+  function ensureMeta() {
+    let n = nextNum(), changed = false;
+    for (const f of polys()) {
+      if (!f.get("№")) { f.set("№", n, true); if (!f.get("__color")) f.set("__color", pickColor(n), true); D.relabel(f); n++; changed = true; }
+      if (!f.get("Viloyat") && !pending.has(f)) lookup(f);
+    }
+    if (changed) D.save(false);
+  }
+
+  /* ---------- Burilish nuqtalari ---------- */
+  function vertices(f, info) {
+    const ring = f.getGeometry().getCoordinates()[0].slice(0, -1);
+    return ring.map(c => { const ll = ol.proj.toLonLat(c); const [x, y] = G.toXY(ll, info); return { x, y, ll }; });
+  }
+  const infoFor = fs => G.xyInfo(ol.proj.toLonLat(ol.extent.getCenter(fs.length ? fs.reduce((e, f) => ol.extent.extend(e, f.getGeometry().getExtent()), ol.extent.createEmpty()) : map.getView().calculateExtent())));
+
+  /* ---------- Panel ---------- */
+  const wrap = document.createElement("div");
+  wrap.id = "polyPanel";
+  $("layerTree").after(wrap);
+  const CARET = '<svg class="g-caret" viewBox="0 0 24 24" width="18" height="18"><path d="m7 9 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  const IZOOM = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z" fill="currentColor"/></svg>';
+  const IDEL = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Z" fill="currentColor"/></svg>';
+
+  function render() {
+    const list = polys();
+    for (const id of [...checked]) if (!list.some(f => ol.util.getUid(f) === id)) checked.delete(id);
+    const info = infoFor(list);
+    const allOn = list.length && list.every(f => checked.has(ol.util.getUid(f)));
+    const rows = list.map(f => {
+      const id = ol.util.getUid(f), n = f.get("№"), col = f.get("__color") || "#e0115f", isOpen = open.has(n);
+      let body = "";
+      if (isOpen) {
+        const v = vertices(f, info), ptsOpen = openPts.has(n);
+        body = `<div class="pl-body"><table class="pl-t">
+          <tr><td>Poligon raqami</td><td>№${n}</td></tr>
+          <tr><td>Viloyat</td><td>${esc(f.get("Viloyat") ?? "aniqlanmoqda…")}</td></tr>
+          <tr><td>Tuman</td><td>${esc(f.get("Tuman") ?? "aniqlanmoqda…")}</td></tr>
+          <tr><td>MFY</td><td>${esc(f.get("MFY") ?? "aniqlanmoqda…")}</td></tr>
+          <tr><td>Maydon</td><td>${esc(f.get("Maydon"))}</td></tr>
+          <tr><td>Perimetr</td><td>${esc(f.get("Perimetr"))}</td></tr>
+          <tr><td>Turi</td><td>${esc(f.get("Turi"))}</td></tr></table>
+          <div class="pl-pts-h ${ptsOpen ? "" : "collapsed"}" data-pact="pts" data-n="${n}" role="button" tabindex="0" aria-expanded="${ptsOpen}">${CARET}Burilish nuqtalari (${v.length}) <span>${esc(info.name)}</span></div>
+          ${ptsOpen ? `<div class="scroll"><table class="pl-xy"><tr><th>№</th><th>X</th><th>Y</th></tr>${v.map((p, i) => `<tr><td>${i + 1}</td><td>${p.x.toFixed(2)}</td><td>${p.y.toFixed(2)}</td></tr>`).join("")}</table></div>` : ""}
+        </div>`;
+      }
+      return `<div class="pl-item ${isOpen ? "" : "collapsed"}" data-id="${id}" data-n="${n}">
+        <div class="pl-row">
+          <input type="checkbox" data-pact="chk" ${checked.has(id) ? "checked" : ""} aria-label="№${n} ni belgilash">
+          <button class="pl-open" data-pact="open" aria-expanded="${isOpen}">${CARET}<i class="swatch" style="border-color:${col};background:${col}44"></i><b>№${n}</b><span>${esc(f.get("Maydon") || "")}</span></button>
+          <div class="i-tools"><button data-pact="zoom" title="Poligonga yaqinlashish" aria-label="Yaqinlashish">${IZOOM}</button><button data-pact="del" title="O'chirish" aria-label="O'chirish">${IDEL}</button></div>
+        </div>${body}</div>`;
+    }).join("");
+    const sel = list.filter(f => checked.has(ol.util.getUid(f))).length;
+    wrap.innerHTML = `<div class="group ${collapsed ? "collapsed" : ""}">
+      <div class="g-head" data-pact="toggle" role="button" tabindex="0" aria-expanded="${!collapsed}">${CARET}
+        <span class="g-icon" style="background:#7a5af8">PL</span><span class="g-title">Poligonlar</span><span class="g-count">${list.length || ""}</span>
+        <button class="g-up" data-pact="color" title="Rang rejimi" aria-label="Rang rejimi"><svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="10" r="1.6" fill="#e6194b"/><circle cx="12" cy="7.5" r="1.6" fill="#3cb44b"/><circle cx="16" cy="10" r="1.6" fill="#4363d8"/></svg></button></div>
+      <div class="g-body">
+        ${list.length ? `<div class="pl-bar">
+          <label class="h-chk"><input type="checkbox" data-pact="all" ${allOn ? "checked" : ""}> Hammasi</label>
+          <span class="pl-sel">${sel ? `${sel} ta belgilangan` : "belgilanmasa — hammasi"}</span></div>
+          <div class="pl-exp"><button data-pact="kml">.kml</button><button data-pact="shp">.shp</button><button data-pact="xlsx">Excel</button></div>
+          <div class="pl-list">${rows}</div>`
+        : `<p class="hint">Poligon chizish uchun o'ngdagi poligon, to'rtburchak, kvadrat yoki doira asbobini tanlang.</p>`}
+      </div></div>`;
+  }
+
+  wrap.addEventListener("click", e => {
+    const t = e.target.closest("[data-pact]"); if (!t) return;
+    const a = t.dataset.pact, item = t.closest(".pl-item"), f = item && polys().find(x => ol.util.getUid(x) === item.dataset.id);
+    if (a === "toggle") { collapsed = !collapsed; store.set("polyCollapsed", collapsed); return render(); }
+    if (a === "color") { e.stopPropagation(); return askColor().then(() => { if (confirm("Mavjud poligonlarga ham yangi rang qo'llansinmi?")) { polys().forEach(p => p.set("__color", pickColor(p.get("№")), true)); D.layer.changed(); D.save(); } }); }
+    if (a === "open") { const n = +item.dataset.n; open.has(n) ? open.delete(n) : open.add(n); store.set("polyOpen", [...open]); return render(); }
+    if (a === "pts") { const n = +t.dataset.n; openPts.has(n) ? openPts.delete(n) : openPts.add(n); return render(); }
+    if (a === "zoom" && f) return map.getView().fit(f.getGeometry().getExtent(), { padding: [60, 60, 60, 60], maxZoom: 19, duration: 400 });
+    if (a === "del" && f) { if (confirm(`№${f.get("№")} poligon o'chirilsinmi?`)) { src.removeFeature(f); D.save(); } return; }
+    if (a === "kml" || a === "shp" || a === "xlsx") return exportSel(a);
+  });
+  wrap.addEventListener("change", e => {
+    const t = e.target, a = t.dataset.pact;
+    if (a === "chk") { const id = t.closest(".pl-item").dataset.id; t.checked ? checked.add(id) : checked.delete(id); render(); }
+    if (a === "all") { polys().forEach(f => t.checked ? checked.add(ol.util.getUid(f)) : checked.delete(ol.util.getUid(f))); render(); }
+  });
+  wrap.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && /toggle|pts/.test(e.target.dataset.pact)) { e.preventDefault(); e.target.click(); } });
+
+  /* ---------- Eksport ---------- */
+  function download(name, data, type) {
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type })), download: name });
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  const stamp = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}_${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`; };
+  const attrs = f => ({ "№": f.get("№"), Viloyat: f.get("Viloyat") || "", Tuman: f.get("Tuman") || "", MFY: f.get("MFY") || "",
+    "Maydon_ga": +(Math.abs(ol.sphere.getArea(f.getGeometry())) / 1e4).toFixed(4),
+    "Perimetr_m": +ol.sphere.getLength(new ol.geom.LineString(f.getGeometry().getCoordinates()[0])).toFixed(2), Turi: f.get("Turi") || "" });
+
+  async function exportSel(kind) {
+    const all = polys(), fs = all.some(f => checked.has(ol.util.getUid(f))) ? all.filter(f => checked.has(ol.util.getUid(f))) : all;
+    if (!fs.length) return;
+    const info = infoFor(fs), name = `poligonlar_${stamp()}`;
+    try {
+      if (kind === "kml") {
+        const out = fs.map(f => { const c = new ol.Feature({ geometry: f.getGeometry().clone(), name: `№${f.get("№")}`, ...attrs(f) }); return c; });
+        download(name + ".kml", new ol.format.KML({ extractStyles: false }).writeFeatures(out, { featureProjection: "EPSG:3857" }), "application/vnd.google-earth.kml+xml");
+      }
+      if (kind === "shp") {
+        const parts = writeShp(fs.map(f => ({ ring: vertices(f, info).map(p => [p.y, p.x]), attrs: attrs(f) })));
+        const zip = new JSZip();
+        zip.file(name + ".shp", parts.shp); zip.file(name + ".shx", parts.shx); zip.file(name + ".dbf", parts.dbf);
+        zip.file(name + ".prj", prjWkt(info)); zip.file(name + ".cpg", "UTF-8");
+        download(name + "_shp.zip", await zip.generateAsync({ type: "blob" }));
+      }
+      if (kind === "xlsx") {
+        if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"); }
+        const wb = XLSX.utils.book_new();
+        const sum = [["№", "Viloyat", "Tuman", "MFY", "Maydon, ga", "Perimetr, m", "Burilish nuqtalari", "Turi"]]
+          .concat(fs.map(f => { const a = attrs(f); return [a["№"], a.Viloyat, a.Tuman, a.MFY, a.Maydon_ga, a.Perimetr_m, vertices(f, info).length, a.Turi]; }));
+        const pts = [[`Koordinata tizimi: ${info.name}`], [], ["Poligon №", "Nuqta №", "X", "Y", "Kenglik (WGS-84)", "Uzunlik (WGS-84)"]];
+        fs.forEach(f => vertices(f, info).forEach((p, i) => pts.push([f.get("№"), i + 1, +p.x.toFixed(3), +p.y.toFixed(3), +p.ll[1].toFixed(8), +p.ll[0].toFixed(8)])));
+        const s1 = XLSX.utils.aoa_to_sheet(sum), s2 = XLSX.utils.aoa_to_sheet(pts);
+        s1["!cols"] = [6, 18, 22, 26, 12, 12, 10, 14].map(w => ({ wch: w }));
+        s2["!cols"] = [10, 8, 14, 14, 16, 16].map(w => ({ wch: w }));
+        XLSX.utils.book_append_sheet(wb, s1, "Poligonlar");
+        XLSX.utils.book_append_sheet(wb, s2, "Burilish nuqtalari");
+        download(name + ".xlsx", new Blob([XLSX.write(wb, { bookType: "xlsx", type: "array" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      }
+      G.toast(`${fs.length} ta poligon eksport qilindi (${kind === "kml" ? "WGS-84" : esc(info.name)})`);
+    } catch (e) { console.error(e); G.toast("Eksport xatosi: " + esc(e.message), true); }
+  }
+
+  function prjWkt(info) {
+    const z = info.z;
+    if (G.sysKey() === "wgs") return `PROJCS["WGS_1984_UTM_Zone_${z}N",GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",500000.0],PARAMETER["False_Northing",0.0],PARAMETER["Central_Meridian",${z * 6 - 183}.0],PARAMETER["Scale_Factor",0.9996],PARAMETER["Latitude_Of_Origin",0.0],UNIT["Meter",1.0]]`;
+    return `PROJCS["Pulkovo_1942_GK_Zone_${z}",GEOGCS["GCS_Pulkovo_1942",DATUM["D_Pulkovo_1942",SPHEROID["Krasovsky_1940",6378245.0,298.3]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Gauss_Kruger"],PARAMETER["False_Easting",${z * 1e6 + 5e5}.0],PARAMETER["False_Northing",0.0],PARAMETER["Central_Meridian",${z * 6 - 3}.0],PARAMETER["Scale_Factor",1.0],PARAMETER["Latitude_Of_Origin",0.0],UNIT["Meter",1.0]]`;
+  }
+
+  // Oddiy Polygon shapefile yozuvchi (.shp/.shx/.dbf). ring: [[sharq, shimol], ...] yopilmagan
+  function writeShp(items) {
+    const recs = items.map(it => {
+      let r = it.ring.concat([it.ring[0]]);
+      // Tashqi halqa soat mili bo'yicha bo'lishi kerak
+      let a = 0; for (let i = 0; i < r.length - 1; i++) a += (r[i + 1][0] - r[i][0]) * (r[i + 1][1] + r[i][1]);
+      if (a < 0) r = r.reverse();
+      return r;
+    });
+    const bb = pts => pts.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]);
+    const total = bb(recs.flat());
+    const recLen = r => 4 + 32 + 4 + 4 + 4 + r.length * 16;
+    const shpLen = 100 + recs.reduce((s, r) => s + 8 + recLen(r), 0);
+    const shp = new DataView(new ArrayBuffer(shpLen)), shx = new DataView(new ArrayBuffer(100 + recs.length * 8));
+    const header = (v, len) => {
+      v.setInt32(0, 9994); v.setInt32(24, len / 2); v.setInt32(28, 1000, true); v.setInt32(32, 5, true);
+      total.forEach((x, i) => v.setFloat64(36 + i * 8, x, true));
+    };
+    header(shp, shpLen); header(shx, 100 + recs.length * 8);
+    let o = 100;
+    recs.forEach((r, i) => {
+      shx.setInt32(100 + i * 8, o / 2); shx.setInt32(104 + i * 8, recLen(r) / 2);
+      shp.setInt32(o, i + 1); shp.setInt32(o + 4, recLen(r) / 2); o += 8;
+      shp.setInt32(o, 5, true); bb(r).forEach((x, k) => shp.setFloat64(o + 4 + k * 8, x, true));
+      shp.setInt32(o + 36, 1, true); shp.setInt32(o + 40, r.length, true); shp.setInt32(o + 44, 0, true);
+      r.forEach(([x, y], k) => { shp.setFloat64(o + 48 + k * 16, x, true); shp.setFloat64(o + 56 + k * 16, y, true); });
+      o += recLen(r);
+    });
+    // DBF
+    const F = [["NOMER", "N", 6, 0], ["VILOYAT", "C", 60, 0], ["TUMAN", "C", 80, 0], ["MFY", "C", 100, 0], ["MAYDON_GA", "N", 16, 4], ["PERIMETR", "N", 16, 2], ["TURI", "C", 30, 0]];
+    const vals = items.map(it => [it.attrs["№"], it.attrs.Viloyat, it.attrs.Tuman, it.attrs.MFY, it.attrs.Maydon_ga, it.attrs.Perimetr_m, it.attrs.Turi]);
+    const enc = new TextEncoder(), recSize = 1 + F.reduce((s, f) => s + f[2], 0), hLen = 32 + F.length * 32 + 1;
+    const dbf = new Uint8Array(hLen + recSize * items.length + 1), dv = new DataView(dbf.buffer);
+    const d = new Date();
+    dbf[0] = 3; dbf[1] = d.getFullYear() - 1900; dbf[2] = d.getMonth() + 1; dbf[3] = d.getDate();
+    dv.setUint32(4, items.length, true); dv.setUint16(8, hLen, true); dv.setUint16(10, recSize, true);
+    F.forEach(([n, t, len, dec], i) => { const p = 32 + i * 32; dbf.set(enc.encode(n), p); dbf[p + 11] = t.charCodeAt(0); dbf[p + 16] = len; dbf[p + 17] = dec; });
+    dbf[hLen - 1] = 0x0d;
+    vals.forEach((row, ri) => {
+      let p = hLen + ri * recSize; dbf[p++] = 0x20;
+      F.forEach(([, t, len, dec], i) => {
+        let b;
+        if (t === "N") b = enc.encode((typeof row[i] === "number" ? row[i].toFixed(dec) : "").padStart(len).slice(-len));
+        else { b = enc.encode(String(row[i] ?? "")); if (b.length > len) { let s = String(row[i]); while (enc.encode(s).length > len) s = s.slice(0, -1); b = enc.encode(s); } }
+        const cell = new Uint8Array(len).fill(0x20); cell.set(b); dbf.set(cell, p); p += len;
+      });
+    });
+    dbf[dbf.length - 1] = 0x1a;
+    return { shp: shp.buffer, shx: shx.buffer, dbf: dbf.buffer };
+  }
+
+  /* ---------- Yangilanish ---------- */
+  let t = null;
+  D.changed = () => { clearTimeout(t); t = setTimeout(() => { ensureMeta(); render(); }, 60); };
+  $("sysSelect").addEventListener("change", () => D.changed());
+  $("zoneSelect").addEventListener("change", () => D.changed());
+  ensureMeta(); render();
+}

@@ -97,27 +97,38 @@
     document.head.appendChild(s);
   });
   let tumanLoading = null;
+  const ensureTuman = () => tumanLoading || (tumanLoading = loadScript("data/tuman.js").then(() => {
+    adm2.getSource().addFeatures(gjFmt.readFeatures(window.UZ_TUMAN));
+    delete window.UZ_TUMAN;
+  }).catch(e => { tumanLoading = null; throw e; }));
   adm2.on("change:visible", () => {
     if (!adm2.getVisible() || tumanLoading) return;
     toast("Tumanlar chegarasi yuklanmoqda…");
-    tumanLoading = loadScript("data/tuman.js").then(() => {
-      adm2.getSource().addFeatures(gjFmt.readFeatures(window.UZ_TUMAN));
-      toast(`Tumanlar: ${window.UZ_TUMAN.features.length} ta`);
-    }).catch(e => { tumanLoading = null; toast(esc(e.message), true); });
+    ensureTuman().then(() => toast(`Tumanlar: ${adm2.getSource().getFeatures().length} ta`)).catch(e => toast(esc(e.message), true));
   });
-  const mfyLoaded = new Set();
+  const mfyLoaded = new Set(), mfyPromise = {};
+  const ensureMfy = kod => mfyPromise[kod] || (mfyLoaded.add(kod), mfyPromise[kod] = loadScript(`data/mfy/${kod}.js`).then(() => {
+    adm3.getSource().addFeatures(gjFmt.readFeatures(window.UZ_MFY[kod]));
+    delete window.UZ_MFY[kod];
+  }).catch(e => { mfyLoaded.delete(kod); delete mfyPromise[kod]; throw e; }));
+  // Nuqta (EPSG:3857) qaysi viloyat, tuman va MFY ichida ekanini aniqlaydi
+  async function adminLookup(c) {
+    const at = (src, key) => src.getFeaturesAtCoordinate(c)[0]?.get(key) ?? "";
+    const vf = adm1.getSource().getFeaturesAtCoordinate(c)[0];
+    const res = { viloyat: vf?.get("Viloyat") || "", tuman: "", mfy: "" };
+    if (!vf) return res;
+    try { await ensureTuman(); res.tuman = at(adm2.getSource(), "Tuman"); } catch {}
+    try { await ensureMfy(vf.get("Kod")); res.mfy = at(adm3.getSource(), "MFY nomi"); } catch {}
+    return res;
+  }
   function loadMfy() {
     if (!adm3.getVisible()) return;
     if (map.getView().getZoom() < 11) return toast("MFY chegaralari 11-masshtabdan ko'rinadi — yaqinlashtiring");
     const ext = ol.proj.transformExtent(map.getView().calculateExtent(map.getSize()), "EPSG:3857", "EPSG:4326");
     for (const r of window.UZ_MFY_INDEX || []) {
       if (mfyLoaded.has(r.kod) || !ol.extent.intersects(ext, r.bbox)) continue;
-      mfyLoaded.add(r.kod);
       toast(`MFY: ${esc(r.nomi)} (${r.soni} ta) yuklanmoqda…`);
-      loadScript(`data/mfy/${r.kod}.js`).then(() => {
-        adm3.getSource().addFeatures(gjFmt.readFeatures(window.UZ_MFY[r.kod]));
-        delete window.UZ_MFY[r.kod];
-      }).catch(e => { mfyLoaded.delete(r.kod); toast(esc(e.message), true); });
+      ensureMfy(r.kod).catch(e => toast(esc(e.message), true));
     }
   }
   adm3.on("change:visible", loadMfy);
@@ -548,6 +559,13 @@
       copy: { deg: `${lat.toFixed(6)}, ${lon.toFixed(6)}`, dms: `${dms(lat, "N")} ${dms(lon, "E")}`, gk: `${X.toFixed(2)} ${Y.toFixed(2)}` }
     };
   }
+  // Tanlangan tizimdagi tekis koordinatalar: WGS-84 → UTM (X=N, Y=E), SK-42 → Gauss-Kryuger (X, Y zona raqami bilan)
+  function xyInfo(llRef) {
+    if (sys === "wgs") { const z = pickZone(zoneOf(llRef[0])); return { z, name: `WGS-84 / UTM ${z}N`, def: utmDef(z), epsg: 32600 + z }; }
+    const z = pickZone(gkZone(proj4("EPSG:4326", SK42, llRef)[0]));
+    return { z, name: `SK-42 / Gauss-Kryuger ${z}-zona`, def: CRS.gkDef(z, true), epsg: 28400 + z };
+  }
+  const toXY = (ll, info) => { const [e, n] = proj4("EPSG:4326", info.def, ll); return [n, e]; };
   function showCoords(ll) {
     lastLL = ll;
     $("cText").textContent = fmtAll(ll)[fmt].join("   ");
@@ -717,5 +735,5 @@
   }).catch(() => {});
 
   render();
-  window.geoportal = { map, sections, toast, esc, busy: false, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
+  window.geoportal = { map, sections, toast, esc, busy: false, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
 }
