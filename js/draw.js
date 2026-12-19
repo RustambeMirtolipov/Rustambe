@@ -185,7 +185,12 @@
       const f = e.feature;
       if (id === "circle") f.setGeometry(ol.geom.Polygon.fromCircle(f.getGeometry(), 72));
       f.set("Turi", NAMES[id], true);
-      if (f.getGeometry().getType() === "Polygon") G.polyHook?.(f);
+      // Tasodifiy bosishdan hosil bo'lgan bo'sh (maydoni ~0) shakllar saqlanmaydi
+      const gt = f.getGeometry().getType();
+      if ((gt === "Polygon" && Math.abs(ol.sphere.getArea(f.getGeometry())) < 0.01) || (gt === "LineString" && ol.sphere.getLength(f.getGeometry()) < 0.01)) {
+        setTimeout(() => src.removeFeature(f)); G.toast("Shakl juda kichik — saqlanmadi", true); return;
+      }
+      if (gt === "Polygon") G.polyHook?.(f);
       if (id === "text") {
         const txt = prompt("Matnni kiriting:", "");
         if (!txt) { setTimeout(() => src.removeFeature(f)); return; }
