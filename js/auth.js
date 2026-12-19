@@ -134,20 +134,48 @@
   udlg.addEventListener("keydown", e => { if (e.key === "Escape") udlg.hidden = true; });
 
   /* ---------- Umumiy qatlamlar ---------- */
-  async function share(rec) {
-    if (!canEdit()) throw new Error("Ruxsat yo'q (tahrirlovchi yoki admin bo'lishi kerak)");
-    const { blob, orig, pid, remote, srv, vis, op, ...data } = rec;
+  const MAXF = 50 * 1024 * 1024; // bepul tarif: bitta fayl 50 MB gacha
+  let migrated = true; // 002_sync.sql ishga tushirilganmi
+  const noMig = e => /private|workspace|column|relation/i.test(e?.message || "") && (migrated = false, true);
+
+  // Qatlamni serverga yozish. priv=true — faqat egasi ko'radi (boshqa qurilmalari uchun)
+  async function upload(rec, priv) {
+    const { blob, orig, pid, remote, srv, vis, op, priv: _p, ...data } = rec;
     data.canRe = false;
     let file = null;
     if (rec.kind === "raster") {
-      if (blob.size > 50 * 1024 * 1024) throw new Error(`rastr ${(blob.size / 1048576).toFixed(0)} MB — bepul tarifda bitta fayl 50 MB gacha`);
+      if (blob.size > MAXF) throw new Error(`rastr ${(blob.size / 1048576).toFixed(0)} MB — bepul tarifda bitta fayl 50 MB gacha`);
       file = `${user.id}/${crypto.randomUUID()}.${rec.cog ? "tif" : "png"}`;
       const { error } = await sb.storage.from("rasters").upload(file, blob, { contentType: rec.cog ? "image/tiff" : "image/png" });
       if (error) throw error;
     }
-    const { data: row, error } = await sb.from("layers").insert({ sec: rec.sec, name: rec.name, kind: rec.kind, data, file, author: name() }).select("id").single();
+    const row = { sec: rec.sec, name: rec.name, kind: rec.kind, data, file, author: name() };
+    if (priv) row.private = true;
+    const { data: r, error } = await sb.from("layers").insert(row).select("id").single();
     if (error) { if (file) sb.storage.from("rasters").remove([file]); throw error; }
-    return row.id;
+    return r.id;
+  }
+
+  // Umumiyga chiqarish (tahrirlovchi/admin)
+  async function share(rec) {
+    if (!canEdit()) throw new Error("Ruxsat yo'q (tahrirlovchi yoki admin bo'lishi kerak)");
+    if (rec.srv && rec.priv) {
+      const { error } = await sb.from("layers").update({ private: false, author: name() }).eq("id", rec.srv);
+      if (error) throw error;
+      return rec.srv;
+    }
+    return upload(rec, false);
+  }
+
+  // Yangi yuklangan qatlam: kirgan va ruxsati bor foydalanuvchida shaxsiy nusxa serverga
+  async function autoSync(rec) {
+    if (!sb || !user || !canView() || !migrated || rec.srv || rec.remote) return false;
+    if (rec.kind === "raster" && rec.blob?.size > MAXF) {
+      G.toast(`<b>${esc(rec.name)}</b> ${(rec.blob.size / 1048576).toFixed(0)} MB — 50 MB dan katta, faqat shu qurilmada saqlandi.`, true);
+      return false;
+    }
+    try { rec.srv = await upload(rec, true); rec.priv = true; return true; }
+    catch (e) { console.error(e); if (!noMig(e)) G.toast(`<b>${esc(rec.name)}</b> boshqa qurilmalar uchun serverga yozilmadi: ${esc(e.message || e)}`, true); return false; }
   }
 
   async function remove(id) {
@@ -170,27 +198,76 @@
   async function loadRemote(force) {
     if (!canView() || (remoteLoaded && !force)) return;
     remoteLoaded = true;
-    const { data, error } = await sb.from("layers").select("id,sec,name,kind,data,file,author,created_at").order("created_at");
-    if (error) return G.toast("Umumiy qatlamlar yuklanmadi: " + esc(error.message), true);
+    let q = await sb.from("layers").select("id,sec,name,kind,data,file,author,created_at,private").order("created_at");
+    if (q.error && noMig(q.error)) q = await sb.from("layers").select("id,sec,name,kind,data,file,author,created_at").order("created_at");
+    const { data, error } = q;
+    if (error) return G.toast("Server qatlamlari yuklanmadi: " + esc(error.message), true);
     const local = new Set(G.sections.flatMap(s => s.items.map(i => i.rec?.srv).filter(Boolean)));
-    let n = 0;
+    let n = 0, m = 0;
     for (const row of data) {
       if (local.has(row.id)) continue;
       const sec = G.sections.find(s => s.id === row.sec && s.upload);
       if (!sec) continue;
       try {
-        const rec = { ...row.data, pid: "srv_" + row.id, srv: row.id, remote: true, author: row.author, vis: true, op: 1, canRe: false };
+        const rec = { ...row.data, pid: "srv_" + row.id, srv: row.id, remote: true, priv: !!row.private, author: row.author, vis: true, op: 1, canRe: false };
         if (row.kind === "raster") {
           const { data: b, error: e2 } = await sb.storage.from("rasters").download(row.file);
           if (e2) throw e2;
           rec.blob = b;
         }
-        sec.items.push(G.buildItem(rec, sec)); n++;
+        sec.items.push(G.buildItem(rec, sec)); row.private ? m++ : n++;
       } catch (e) { console.error(row.name, e); }
     }
     G.render();
-    if (n) G.toast(`Serverdan ${n} ta umumiy qatlam yuklandi`);
+    if (n || m) G.toast(`Serverdan yuklandi: ${[m && m + " ta shaxsiy", n && n + " ta umumiy"].filter(Boolean).join(", ")} qatlam`);
   }
+
+  /* ---------- Chizmalar va poligonlar: barcha qurilmalarda bir xil ---------- */
+  let synced = null, wsTime = null, pushT = null, pulling = false;
+  const empty = s => !s || /"features":\[\]/.test(s);
+  async function pullDrawings() {
+    if (!sb || !user || !canView() || !migrated || !G.draw || pulling) return;
+    pulling = true;
+    try {
+      const { data, error } = await sb.from("workspace").select("drawings,updated_at").eq("user_id", user.id).maybeSingle();
+      if (error) { noMig(error) || console.error(error); return; }
+      const local = G.draw.snapshot();
+      if (!data) { if (!empty(local)) await pushDrawings(true); else synced = local; return; }
+      if (wsTime && data.updated_at <= wsTime) return;
+      wsTime = data.updated_at;
+      const srv = JSON.stringify(data.drawings);
+      if (srv === local) { synced = local; return; }
+      if (!empty(local) && synced === null) {
+        // Shu qurilmada kirishdan oldin chizilganlar yo'qolmasin: ikkalasi birlashtiriladi
+        try { localStorage.setItem("gp_drawings_backup", local); } catch {}
+        const a = JSON.parse(srv), b = JSON.parse(local), seen = new Set(a.features.map(f => JSON.stringify(f)));
+        const add = b.features.filter(f => !seen.has(JSON.stringify(f)));
+        synced = srv;
+        G.draw.replace(JSON.stringify({ ...a, features: a.features.concat(add) }));
+        if (add.length) await pushDrawings();
+        G.toast(`Chizmalar serverdagi bilan birlashtirildi${add.length ? ` (shu qurilmadan ${add.length} ta qo'shildi)` : ""}`);
+        return;
+      }
+      synced = srv;
+      G.draw.replace(srv);
+      if (!empty(srv)) G.toast("Chizmalar va poligonlar serverdan (boshqa qurilmadagi holat) yangilandi");
+    } finally { pulling = false; }
+  }
+  async function pushDrawings(first) {
+    // Birinchi tortib olishdan oldin yozilmaydi — yangi qurilmadagi bo'sh holat serverdagini o'chirib yubormasin
+    if (!sb || !user || !canView() || !migrated || !G.draw || (synced === null && !first)) return;
+    const s = G.draw.snapshot();
+    if (s === synced) return;
+    const { data, error } = await sb.from("workspace").upsert({ user_id: user.id, drawings: JSON.parse(s), updated_at: new Date().toISOString() }).select("updated_at").single();
+    if (error) { noMig(error) || G.toast("Chizmalar serverga yozilmadi: " + esc(error.message), true); return; }
+    synced = s; wsTime = data.updated_at;
+  }
+  document.addEventListener("gp-draw-changed", () => {
+    if (!sb || !user || !canView() || !migrated || pulling) return;
+    clearTimeout(pushT); pushT = setTimeout(pushDrawings, 1200);
+  });
+  // Boshqa qurilmada o'zgargan bo'lsa — oynaga qaytganda yangilanadi
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && user) { clearTimeout(pushT); pushDrawings().finally(pullDrawings); } });
 
   /* ---------- Holat ---------- */
   async function onSession(session) {
@@ -205,10 +282,12 @@
     if (!user || !canView()) dropRemote();
     if (role() !== was) G.render();
     if (user && role() === "pending") G.toast("Hisobingiz administrator tasdiqlashini kutmoqda. Ruxsat berilgach, umumiy qatlamlar ko'rinadi.", true);
+    if (!user) { synced = wsTime = null; }
     loadRemote();
+    pullDrawings();
   }
 
-  window.GPAuth = { canEdit, canView, share, remove, name, role };
+  window.GPAuth = { canEdit, canView, share, remove, autoSync, name, role };
 
   if (cfg.url && cfg.key) {
     G.loadScript(SDK).then(() => {

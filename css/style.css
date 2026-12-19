@@ -300,3 +300,4 @@ body.dragging #dropHint{display:grid}
 .hint.err{color:#e5484d}
 .cloud-mark{font-style:normal;color:var(--accent);margin-left:4px;font-size:12px}
 @media (max-width:760px){.hbtn.auth span{display:none}}
+.cloud-mark.priv{color:#2f6fe0}
