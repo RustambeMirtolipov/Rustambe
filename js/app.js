@@ -692,7 +692,11 @@
     dd.hidden = false; ddAnchor = anchor;
     const r = anchor.getBoundingClientRect();
     dd.style.minWidth = r.width + "px";
-    dd.style.top = r.bottom + 4 + "px";
+    // Joyga qarab: pastda joy yetmasa — tugmaning ustiga ochiladi; balandlik bo'sh joyga moslanadi
+    const below = innerHeight - r.bottom - 12, above = r.top - 12;
+    const up = below < Math.min(dd.scrollHeight, 260) && above > below;
+    dd.style.maxHeight = Math.min(420, Math.max(120, up ? above : below)) + "px";
+    dd.style.top = (up ? Math.max(8, r.top - 4 - dd.offsetHeight) : r.bottom + 4) + "px";
     dd.style.left = Math.max(8, Math.min(r.left, innerWidth - dd.offsetWidth - 8)) + "px";
     const sel = dd.querySelector('[aria-selected="true"]') || dd.querySelector(".dd-i");
     sel?.scrollIntoView({ block: "center" }); sel?.focus();
