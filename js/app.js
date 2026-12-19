@@ -557,6 +557,9 @@
         if (n > 1 && n <= 80) field = r.splitBy;
       }
       Object.assign(rec, { gj: r.geojson, field, orig: canRe ? r.orig : null, fmt: r.fmt || "", points: !!r.points });
+    } else if (r.cog) {
+      Object.assign(rec, { cog: true, blob: r.blob, extent: r.extent, size: r.size, levels: r.levels });
+      crs.warn = crs.warn.concat(r.warn || []);
     } else {
       rec.blob = await new Promise(ok => r.canvas.toBlob(ok, "image/png"));
       Object.assign(rec, { extent: r.extent, size: r.size });
@@ -602,6 +605,22 @@
     } else {
       let code = rec.code;
       if (!proj4.defs(code)) code = CRS.register(rec.crsText).code;
+      if (rec.cog) {
+        // To'liq aniqlikdagi GeoTIFF/COG: WebGL plitkalar, faqat ko'rinayotgan qism o'qiladi
+        const source = new ol.source.GeoTIFF({ sources: [{ blob: rec.blob }], projection: code, convertToRGB: "auto", interpolate: true });
+        const layer = new ol.layer.WebGLTile({ zIndex: 10, source });
+        layer.set("title", rec.name);
+        source.on("change", () => { if (source.getState() === "error") toast(`<b>${esc(rec.name)}</b>: GeoTIFF ochilmadi — ${esc(source.getError()?.message || "noma'lum xato")}`, true); });
+        const mb = rec.blob.size / 1048576;
+        item = { id: ++uid, title: rec.name, layer, color: rec.color, extent: ol.proj.transformExtent(rec.extent, code, "EPSG:3857"), urls: [],
+          meta: `${rec.title} · ${(rec.size || []).join("×")} px · ${mb >= 1 ? mb.toFixed(0) + " MB" : "<1 MB"} · to'liq aniqlik${rec.levels > 1 ? ", " + rec.levels + " daraja" : ""}` };
+        item.rec = rec;
+        if (rec.canRe) item.re = { code: rec.code, title: rec.title };
+        item.layer.setVisible(rec.vis !== false);
+        item.layer.setOpacity(rec.op ?? 1);
+        map.addLayer(item.layer);
+        return item;
+      }
       const url = URL.createObjectURL(rec.blob);
       const layer = new ol.layer.Image({ zIndex: 10, source: new ol.source.ImageStatic({ url, imageExtent: rec.extent, projection: code, interpolate: true }) });
       layer.set("title", rec.name);

@@ -2,7 +2,8 @@
 (function () {
   // SK-42 (Pulkovo 1942) → WGS-84 umumiy parametrlari (EPSG:1267 ga yaqin).
   // Mahalliy kadastr tizimlari (MSK) uchun aniq parametrlarni "o'z parametrlari" maydoniga kiriting.
-  const TOWGS = "23.92,-141.27,-80.9,0,0.35,0.82,-0.12";
+  // Rasmiy parametrlar bo'lsa, js/config.js → PORTAL.sk42.towgs84 ga yoziladi (dX,dY,dZ m; rX,rY,rZ ″; dS ppm — Position Vector).
+  const TOWGS = window.PORTAL?.sk42?.towgs84 || "23.92,-141.27,-80.9,0,0.35,0.82,-0.12";
   const gk = (zone, prefix) =>
     `+proj=tmerc +lat_0=0 +lon_0=${zone * 6 - 3} +k=1 +x_0=${prefix ? zone * 1e6 + 5e5 : 5e5} +y_0=0 +ellps=krass +towgs84=${TOWGS} +units=m +no_defs`;
   const utm = z => `+proj=utm +zone=${z} +datum=WGS84 +units=m +no_defs`;

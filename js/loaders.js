@@ -105,7 +105,8 @@
 
     let canvas, extent, epsg = null, width, height;
     if (e === "tif" || e === "tiff") {
-      const tiff = await GeoTIFF.fromBlob(await file.blob());
+      const blob = await file.blob();
+      const tiff = await GeoTIFF.fromBlob(blob);
       const img = await tiff.getImage();
       width = img.getWidth(); height = img.getHeight();
       if (!world) {
@@ -116,6 +117,17 @@
         const code = gk.ProjectedCSTypeGeoKey || gk.GeographicTypeGeoKey;
         if (code && code !== 32767) epsg = "EPSG:" + code;
       }
+      // Ichki geobog'lanishli GeoTIFF: to'liq aniqlikda, plitkalab (faqat ko'rinayotgan qismi o'qiladi).
+      // Overview (piramida) bo'lmasa va rasm juda katta bo'lsa — kichraytirilgan nusxaga o'tamiz.
+      const fd = img.fileDirectory || {};
+      const geoTags = fd.hasTag ? fd.hasTag("ModelTiepoint") || fd.hasTag("ModelTransformation") : !!(fd.ModelTiepoint || fd.ModelTransformation);
+      const levels = await tiff.getImageCount().catch(() => 1);
+      const big = Math.max(width, height) > 10000;
+      if (!world && extent && geoTags && (levels > 1 || !big)) {
+        if (levels === 1 && Math.max(width, height) > MAX_PX) warn.push("faylda overview (piramida) yo'q — kichik masshtabda sekinroq ochiladi; COG ga o'tkazish tavsiya etiladi");
+        return { kind: "raster", cog: true, name: b.name, blob, extent, prj, epsg, sample: [(extent[0] + extent[2]) / 2, (extent[1] + extent[3]) / 2], warn, size: [width, height], levels };
+      }
+      if (big && levels === 1) warn.push("katta fayl, overview (piramida) yo'q — to'liq aniqlikda ochish uchun COG ga o'tkazing: gdal_translate -of COG kirish.tif chiqish.tif");
       const s = Math.min(1, MAX_PX / Math.max(width, height));
       const w2 = Math.max(1, Math.round(width * s)), h2 = Math.max(1, Math.round(height * s));
       canvas = await tiffToCanvas(img, w2, h2);

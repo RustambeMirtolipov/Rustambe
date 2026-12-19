@@ -141,8 +141,8 @@
     let file = null;
     if (rec.kind === "raster") {
       if (blob.size > 50 * 1024 * 1024) throw new Error(`rastr ${(blob.size / 1048576).toFixed(0)} MB — bepul tarifda bitta fayl 50 MB gacha`);
-      file = `${user.id}/${crypto.randomUUID()}.png`;
-      const { error } = await sb.storage.from("rasters").upload(file, blob, { contentType: "image/png" });
+      file = `${user.id}/${crypto.randomUUID()}.${rec.cog ? "tif" : "png"}`;
+      const { error } = await sb.storage.from("rasters").upload(file, blob, { contentType: rec.cog ? "image/tiff" : "image/png" });
       if (error) throw error;
     }
     const { data: row, error } = await sb.from("layers").insert({ sec: rec.sec, name: rec.name, kind: rec.kind, data, file, author: name() }).select("id").single();

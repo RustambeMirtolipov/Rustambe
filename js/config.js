@@ -8,6 +8,10 @@ window.PORTAL = {
   // Server (Supabase): Project Settings → API (Data API) dagi "Project URL" va "anon / publishable" kalit.
   // Bu kalit ochiq bo'lishi mumkin — ma'lumotni RLS qoidalari himoya qiladi. "service_role" (secret) kalitni HECH QACHON bu yerga qo'ymang!
   // Bo'sh qoldirilsa, portal serversiz (faqat brauzer xotirasi bilan) ishlaydi.
+  // SK-42 → WGS-84 o'tish parametrlari (7 ta: dX,dY,dZ metr; rX,rY,rZ sekund; dS ppm; proj4 "towgs84" tartibida).
+  // Hozirgisi — umumiy (EPSG:1267 ga yaqin), xatoligi bir necha metrgacha. Palataning rasmiy parametrlari kelganda shu yerga yoziladi.
+  sk42: { towgs84: "23.92,-141.27,-80.9,0,0.35,0.82,-0.12", source: "umumiy parametrlar (rasmiy emas)" },
+
   supabase: { url: "https://bdnsgvkadgqteklaswwx.supabase.co", key: "sb_publishable_X5lOP69cu6Uw_RoEs2QeQA__4PNgzW3" },
 
   // Fon (asos) xaritalar. Bir vaqtda bittasi yoqiladi.
