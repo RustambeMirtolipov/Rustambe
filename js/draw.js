@@ -192,9 +192,11 @@
       }
       if (gt === "Polygon") G.polyHook?.(f);
       if (id === "text") {
-        const txt = prompt("Matnni kiriting:", "");
-        if (!txt) { setTimeout(() => src.removeFeature(f)); return; }
-        f.set("Nomi", txt, true);
+        G.dialog({ title: "Matn", text: "Matnni kiriting:", input: true }).then(txt => {
+          if (!txt) { src.removeFeature(f); return; }
+          f.set("Nomi", txt, true); relabel(f); save();
+        });
+        return;
       }
       relabel(f);
       setTimeout(() => save());
@@ -290,8 +292,8 @@
     if (id === "import") { fileIn.value = ""; return fileIn.click(); }
     if (id === "clear") {
       if (!src.getFeatures().length) return;
-      if (!confirm("Barcha chizmalar o'chirilsinmi? (Bekor qilish tugmasi bilan qaytarish mumkin)")) return;
-      src.clear(); clearSel(); save(); return;
+      return G.dialog({ title: "Chizmalarni tozalash", text: "Barcha chizmalar o'chirilsinmi? (Ctrl+Z bilan qaytarish mumkin)", ok: "O'chirish", danger: true })
+        .then(yes => { if (yes) { src.clear(); clearSel(); save(); } });
     }
   }
   fileIn.addEventListener("change", async () => {
@@ -313,9 +315,8 @@
     bar.querySelector('[data-tool="labels"]').setAttribute("aria-pressed", String(labelOn.v));
   }
 
-  bar.addEventListener("click", e => {
-    const b = e.target.closest("[data-tool]"); if (!b) return;
-    const id = b.dataset.tool;
+  bar.addEventListener("click", e => { const b = e.target.closest("[data-tool]"); if (b) activate(b, b.dataset.tool); });
+  async function activate(b, id, asked) {
     if (id === "collapse") { bar.classList.toggle("min"); return; }
     const t = TOOLS.find(x => x.id === id);
     if (t.cmd) return cmd(id);
@@ -323,8 +324,9 @@
     stop();
     if (was === id) return; // qayta bosilsa — o'chadi
     if (id === "ngon") {
-      const n = parseInt(prompt("Tomonlar soni (3–24):", String(ngonSides)), 10);
-      if (!(n >= 3 && n <= 24)) return;
+      const v = await G.dialog({ title: "Ko'pburchak", text: "Tomonlar soni (3–24):", input: true, type: "number", value: String(ngonSides) });
+      const n = parseInt(v, 10);
+      if (!(n >= 3 && n <= 24)) { if (v != null) G.toast("Tomonlar soni 3 dan 24 gacha bo'lishi kerak", true); return; }
       ngonSides = n;
     }
     active = id; G.busy = true;
@@ -337,7 +339,7 @@
     else if (id === "delete") startSelect(true);
     else if (id === "vertex") startVertex();
     else startDrag(id);
-  });
+  }
 
   addEventListener("keydown", e => {
     if (/input|textarea|select/i.test(e.target.tagName)) return;

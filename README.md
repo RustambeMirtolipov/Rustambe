@@ -47,3 +47,5 @@ Papkani yuklab oling va `index.html` ni Chrome/Edge da oching. Internet kerak (k
 - Tizim va zona avtomatik: gradus, SK-42 GK (zona raqami bilan, 10–13), Web Mercator — so'ramasdan; X/Y almashgan bo'lsa tuzatiladi. Zona raqamisiz GK/UTM — tanlangan tizim va xarita markazidagi zona taklif qilinadi, tasdiqlanadi. Yonida .prj bo'lsa — undan olinadi
 - GIS Panorama: .sit/.map papkasi (.zip) — .shd/.hdr, .sda/.dat, .sse/.sem, .rsc; tizim pasportdan (SK-42 GK zona, datum parametrlari), klassifikator nomlari bo'yicha ichki qatlamlar
 - O'qilmaydiganlar (tushuntirish chiqadi): .dwg (DXF qilib saqlang), .tab, .gdb, .lyr/.lyrx, .mxd/.aprx, .qgz/.qgs, .gpkg
+- Yuklangan qatlamlar brauzerda (IndexedDB) saqlanadi: sahifa yangilansa ham qoladi, faqat 🗑 bilan (tasdiqlab) o'chiriladi. Ko'rinish, shaffoflik va tanlangan tizim ham saqlanadi
+- Barcha xabar va so'rovlarda OK / Yopish (×) tugmasi bor; xato xabarlari OK bosilguncha turadi

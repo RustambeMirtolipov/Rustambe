@@ -225,3 +225,16 @@ body.dragging #dropHint{display:grid}
 .logo svg{width:26px;height:26px}
 @media(max-width:1100px){.brand .author{display:none}}
 .dd-btn.sm{font-size:12px;min-height:26px;padding:2px 8px;text-align:left;white-space:normal;line-height:1.25}
+#toast.show{pointer-events:auto}
+#toast{display:flex;align-items:flex-start;gap:10px;padding-right:8px}
+#toast .t-body{flex:1;min-width:0}
+#toast .t-x{background:none;border:0;color:#fff;font-size:22px;line-height:1;cursor:pointer;opacity:.8;padding:0 4px}
+#toast .t-x:hover{opacity:1}
+#toast .t-ok{background:#fff;color:#a3123f;border:0;border-radius:6px;font-weight:700;padding:3px 12px;cursor:pointer;align-self:center}
+.modal-box{position:relative}
+.m-x{position:absolute;top:10px;right:12px;background:none;border:0;font-size:26px;line-height:1;color:var(--ink);opacity:.6;cursor:pointer}
+.m-x:hover{opacity:1;color:var(--accent)}
+.btn.danger{background:#c8102e}
+#dlgInput{width:100%;margin:6px 0 4px;padding:8px 10px;border-radius:8px;border:2px solid var(--line, #ccd);background:var(--bg);color:var(--ink);font:inherit}
+#dlgInput:focus{outline:none;border-color:var(--accent)}
+#dlgText{white-space:pre-line}

@@ -138,11 +138,11 @@
     const t = e.target.closest("[data-pact]"); if (!t) return;
     const a = t.dataset.pact, item = t.closest(".pl-item"), f = item && polys().find(x => ol.util.getUid(x) === item.dataset.id);
     if (a === "toggle") { collapsed = !collapsed; store.set("polyCollapsed", collapsed); return render(); }
-    if (a === "color") { e.stopPropagation(); return askColor().then(() => { if (confirm("Mavjud poligonlarga ham yangi rang qo'llansinmi?")) { polys().forEach(p => p.set("__color", pickColor(p.get("№")), true)); D.layer.changed(); D.save(); } }); }
+    if (a === "color") { e.stopPropagation(); return askColor().then(() => G.dialog({ title: "Rang", text: "Mavjud poligonlarga ham yangi rang qo'llansinmi?", ok: "Ha, qo'llash", cancel: "Yo'q" })).then(yes => { if (yes) { polys().forEach(p => p.set("__color", pickColor(p.get("№")), true)); D.layer.changed(); D.save(); } }); }
     if (a === "open") { const n = +item.dataset.n; open.has(n) ? open.delete(n) : open.add(n); store.set("polyOpen", [...open]); return render(); }
     if (a === "pts") { const n = +t.dataset.n; openPts.has(n) ? openPts.delete(n) : openPts.add(n); return render(); }
     if (a === "zoom" && f) return map.getView().fit(f.getGeometry().getExtent(), { padding: [60, 60, 60, 60], maxZoom: 19, duration: 400 });
-    if (a === "del" && f) { if (confirm(`№${f.get("№")} poligon o'chirilsinmi?`)) { src.removeFeature(f); D.save(); } return; }
+    if (a === "del" && f) { G.dialog({ title: "Poligonni o'chirish", text: `№${f.get("№")} poligon o'chirilsinmi?`, ok: "O'chirish", danger: true }).then(yes => { if (yes) { src.removeFeature(f); D.save(); } }); return; }
     if (a === "kml" || a === "shp" || a === "xlsx") return exportSel(a);
   });
   wrap.addEventListener("change", e => {

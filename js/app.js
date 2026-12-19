@@ -239,25 +239,31 @@
       return openDd(t, items, it.re.code, v => reproject(sec, it, v));
     }
     if (act === "del") {
-      map.removeLayer(it.layer);
-      (it.urls || []).forEach(u => URL.revokeObjectURL(u));
-      sec.items = sec.items.filter(x => x !== it);
-      render();
+      return dialog({ title: "Qatlamni o'chirish", text: `"${it.title}" qatlami xaritadan va brauzer xotirasidan o'chirilsinmi?`, ok: "O'chirish", danger: true }).then(yes => {
+        if (!yes) return;
+        map.removeLayer(it.layer);
+        (it.urls || []).forEach(u => URL.revokeObjectURL(u));
+        sec.items = sec.items.filter(x => x !== it);
+        if (it.rec) DB.del(it.rec.pid).catch(console.error);
+        render();
+      });
     }
   });
   async function reproject(sec, it, code) {
     if (code === it.re.code) return;
-    const r = it.re.r, idx = sec.items.indexOf(it);
-    if (r.kind === "vector") r.geojson = JSON.parse(JSON.stringify(r.orig));
-    r.forceCrs = code;
+    const rec = it.rec, idx = sec.items.indexOf(it);
     const zm = /GK(\d+)$|^EPSG:326(\d\d)$|^EPSG:284(\d\d)$/.exec(code);
     if (zm) store.set("lastZone", zm[2] ? { s: "wgs", z: +zm[2] } : { s: "sk42", z: +(zm[1] || zm[3]) });
-    map.removeLayer(it.layer); (it.urls || []).forEach(u => URL.revokeObjectURL(u));
-    sec.items.splice(idx, 1);
     try {
-      const a = await addResult(r, sec);
-      const ni = sec.items.shift(); sec.items.splice(idx, 0, ni); opened.add(ni.id); render();
-      toast(`<b>${esc(r.name)}</b>: ${esc(ni.re.title)}${a?.warn?.length ? " — " + esc(a.warn.join("; ")) : ""}`, !!a?.warn?.length);
+      const reg = CRS.register(code);
+      const nr = { ...rec, code: reg.code, title: reg.title, crsText: reg.code };
+      if (rec.kind === "vector") nr.gj = CRS.geojsonToWgs(JSON.parse(JSON.stringify(rec.orig)), reg.code);
+      const ni = buildItem(nr, sec);
+      map.removeLayer(it.layer); (it.urls || []).forEach(u => URL.revokeObjectURL(u));
+      sec.items.splice(idx, 1, ni); opened.add(ni.id); render();
+      await saveRec(nr);
+      const w = ni.extent && isFinite(ni.extent[0]) && !inUzRegion(ni.extent) ? " — O'zbekiston hududidan tashqariga tushdi" : "";
+      toast(`<b>${esc(rec.name)}</b>: ${esc(reg.title)}${w}`, !!w);
     } catch (e) { toast("Xato: " + esc(e.message), true); }
   }
   tree.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && /^(toggle|sub)$/.test(e.target.dataset.act)) { e.preventDefault(); e.target.click(); } });
@@ -268,7 +274,12 @@
     if (t.dataset.act === "adash") return setAdm(it, { dash: t.checked });
     if (t.dataset.act === "vis") {
       if (sec.radio) { sec.items.forEach(i => i.layer.setVisible(i === it)); render(); }
-      else it.layer.setVisible(t.checked);
+      else {
+        it.layer.setVisible(t.checked);
+        const { parent } = findItem(row.dataset.sec, +row.dataset.id || row.dataset.id);
+        if (it.rec) { it.rec.vis = t.checked; saveRec(it.rec); }
+        else if (parent?.rec) { parent.rec.hidden = parent.children.filter(c => !c.layer.getVisible()).map(c => c.key); saveRec(parent.rec); }
+      }
     }
   });
   // Chegara uslubini o'zgartirish
@@ -289,7 +300,9 @@
     }
     if (e.target.dataset.act !== "op") return;
     const row = e.target.closest(".item");
-    findItem(row.dataset.sec, +row.dataset.id || row.dataset.id).it.layer.setOpacity(+e.target.value);
+    const it = findItem(row.dataset.sec, +row.dataset.id || row.dataset.id).it;
+    it.layer.setOpacity(+e.target.value);
+    if (it.rec) { it.rec.op = +e.target.value; clearTimeout(it._opT); it._opT = setTimeout(() => saveRec(it.rec), 400); }
   });
 
   $("menuBtn").addEventListener("click", () => { document.body.classList.toggle("panel-closed"); setTimeout(() => map.updateSize(), 220); });
@@ -305,10 +318,34 @@
 
   /* ---------- Xabarlar ---------- */
   let toastT;
+  // Xabar: har doim "Yopish" (×) tugmasi bor; xato/ogohlantirish o'zi yopilmaydi — OK bosilguncha turadi
   function toast(msg, err) {
     const el = $("toast");
-    el.innerHTML = msg; el.className = "show" + (err ? " err" : "");
-    clearTimeout(toastT); toastT = setTimeout(() => (el.className = ""), err ? 9000 : 5000);
+    el.innerHTML = `<div class="t-body">${msg}</div>${err ? '<button type="button" class="t-ok">OK</button>' : ""}<button type="button" class="t-x" aria-label="Yopish" title="Yopish">×</button>`;
+    el.className = "show" + (err ? " err" : "");
+    clearTimeout(toastT);
+    if (!err) toastT = setTimeout(() => (el.className = ""), 5000);
+  }
+  $("toast").addEventListener("click", e => { if (e.target.closest(".t-x,.t-ok")) { clearTimeout(toastT); $("toast").className = ""; } });
+
+  // Umumiy so'rov oynasi: OK / Yopish tugmalari, Esc — yopish, Enter — OK
+  function dialog({ title, text, input, value = "", ok = "OK", cancel = "Yopish", danger, type = "text" }) {
+    return new Promise(done => {
+      const d = $("dlg");
+      $("dlgTitle").textContent = title || "";
+      $("dlgText").textContent = text || "";
+      const inp = $("dlgInput");
+      inp.hidden = !input; inp.type = type; inp.value = value;
+      $("dlgOk").textContent = ok; $("dlgCancel").textContent = cancel;
+      $("dlgOk").classList.toggle("danger", !!danger);
+      d.hidden = false;
+      (input ? inp : $("dlgOk")).focus(); if (input) inp.select();
+      const close = v => { d.hidden = true; d.onkeydown = $("dlgOk").onclick = $("dlgCancel").onclick = $("dlgX").onclick = d.onclick = null; done(v); };
+      $("dlgOk").onclick = () => close(input ? inp.value : true);
+      $("dlgCancel").onclick = $("dlgX").onclick = () => close(input ? null : false);
+      d.onclick = e => { if (e.target === d) close(input ? null : false); };
+      d.onkeydown = e => { if (e.key === "Escape") { e.preventDefault(); close(input ? null : false); } else if (e.key === "Enter" && e.target.tagName !== "BUTTON") { e.preventDefault(); close(input ? inp.value : true); } };
+    });
   }
 
   /* ---------- Koordinata tizimi oynasi ---------- */
@@ -331,8 +368,9 @@
       if (fields) $("fieldSelect").value = fields.best || "";
       $("modal").hidden = false;
       sel.focus();
-      const close = val => { $("modal").hidden = true; $("modalOk").onclick = $("modalCancel").onclick = null; done(val); };
-      $("modalCancel").onclick = () => close(null);
+      const close = val => { $("modal").hidden = true; $("modalOk").onclick = $("modalCancel").onclick = $("modalX").onclick = $("modal").onkeydown = null; done(val); };
+      $("modalCancel").onclick = $("modalX").onclick = () => close(null);
+      $("modal").onkeydown = e => { if (e.key === "Escape") close(null); };
       $("modalOk").onclick = () => close({ crs: $("crsCustom").value.trim() || sel.value, field: fields ? $("fieldSelect").value : "" });
     });
   }
@@ -409,11 +447,11 @@
     const isVec = r.kind === "vector";
     const fields = isVec && sec.split === true && r.geojson.features.length ? splitFields(r.geojson.features) : null;
     let prjInfo = null, warn = [];
-    if (r.prj) { try { prjInfo = CRS.register(r.prj); warn = prjInfo.warn; if (r.crsTitle) prjInfo.title = r.crsTitle; } catch (e) { warn.push(".prj o'qilmadi: " + e.message); } }
+    if (r.prj) { try { r.crsText = r.prj; prjInfo = CRS.register(r.prj); warn = prjInfo.warn; if (r.crsTitle) prjInfo.title = r.crsTitle; } catch (e) { warn.push(".prj o'qilmadi: " + e.message); } }
     if (!prjInfo && r.epsg && proj4.defs(r.epsg)) prjInfo = { code: r.epsg, title: r.epsg === "EPSG:4326" ? "WGS-84 (gradus)" : r.epsg, warn: [] };
     if (prjInfo && !fields) return { code: prjInfo.code, title: prjInfo.title, warn };
 
-    if (r.forceCrs) { const reg = CRS.register(r.forceCrs); return { code: reg.code, title: reg.title, warn: reg.warn }; }
+    if (r.forceCrs) { r.crsText = r.forceCrs; const reg = CRS.register(r.forceCrs); return { code: reg.code, title: reg.title, warn: reg.warn }; }
     // .prj yo'q: koordinatalarga qarab tizim va zonani aniqlaymiz
     const det = prjInfo ? null : CRS.detect(r.sample?.[0], r.sample?.[1]);
     if (det?.swap && isVec) { CRS.swapXY(r.geojson); r.sample = [r.sample[1], r.sample[0]]; warn.push("X va Y o'rni almashtirildi"); }
@@ -439,6 +477,7 @@
     const ans = await ask({ title: fields ? "UZKAD qatlamini sozlash" : "Koordinata tizimi", text, guess, prjTitle: prjInfo?.title, fields, needCrs: !prjInfo });
     if (!ans) return null;
     if (ans.crs === "__prj") return { code: prjInfo.code, title: prjInfo.title, warn, field: ans.field };
+    r.crsText = ans.crs;
     const reg = CRS.register(ans.crs);
     return { code: reg.code, title: reg.title, warn: warn.concat(reg.warn), field: ans.field };
   }
@@ -467,58 +506,109 @@
     return x2 > 54 && x1 < 75 && y2 > 36 && y1 < 47;
   }
 
+  /* ---------- Yuklangan qatlamlarni brauzerda saqlash (IndexedDB) ---------- */
+  const DB = (() => {
+    let p;
+    const open = () => p || (p = new Promise((ok, no) => {
+      const q = indexedDB.open("geoportal", 1);
+      q.onupgradeneeded = () => q.result.createObjectStore("layers", { keyPath: "pid" });
+      q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
+    }));
+    const tx = (mode, fn) => open().then(db => new Promise((ok, no) => {
+      const t = db.transaction("layers", mode), req = fn(t.objectStore("layers"));
+      t.oncomplete = () => ok(req && req.result); t.onerror = () => no(t.error); t.onabort = () => no(t.error);
+    }));
+    return { put: rec => tx("readwrite", st => st.put(rec)), del: pid => tx("readwrite", st => st.delete(pid)), all: () => tx("readonly", st => st.getAll()) };
+  })();
+  const saveRec = rec => DB.put(rec).catch(e => { console.error(e); toast("Qatlam brauzerga saqlanmadi (xotira yetmadi?) — sahifa yangilansa yo'qoladi: " + esc(e?.message || e), true); });
+
   async function addResult(r, sec) {
     const crs = await resolveCrs(r, sec);
     if (!crs) return null;
     const color = sec.id === "imp" ? PALETTE[(sec.items.length + 2) % PALETTE.length] : sec.color;
-    let item;
-    const canRe = !r.prj || r.forceCrs;
-    if (canRe && r.kind === "vector" && !r.orig) r.orig = JSON.parse(JSON.stringify(r.geojson));
+    const canRe = !r.prj || !!r.forceCrs;
+    const rec = { pid: r.pid || Date.now() + "_" + Math.random().toString(36).slice(2, 8), t: r.t || Date.now(), sec: sec.id, name: r.name, kind: r.kind, color,
+      code: crs.code, title: crs.title, crsText: crs.code.startsWith("CUSTOM") ? (r.crsText || crs.code) : crs.code, canRe, vis: true, op: 1 };
     if (r.kind === "vector") {
+      if (canRe && !r.orig) r.orig = JSON.parse(JSON.stringify(r.geojson));
       CRS.geojsonToWgs(r.geojson, crs.code);
-      const feats = gjFmt.readFeatures(r.geojson);
-      feats.forEach(f => f.set("__layer", r.name, true));
-      if (!crs.field && r.splitBy && sec.split !== false) {
-        const n = new Set(feats.map(f => f.get(r.splitBy))).size;
-        if (n > 1 && n <= 80) crs.field = r.splitBy;
+      let field = crs.field || "";
+      if (!field && r.splitBy && sec.split !== false) {
+        const n = new Set(r.geojson.features.map(f => f.properties?.[r.splitBy])).size;
+        if (n > 1 && n <= 80) field = r.splitBy;
       }
-      if (crs.field) {
-        const vals = [...new Set(feats.map(f => f.get(crs.field)))].sort((a, b) => String(a).localeCompare(String(b), "uz", { numeric: true }));
-        const children = vals.map((v, i) => {
-          const col = PALETTE[i % PALETTE.length];
-          const fs = feats.filter(f => f.get(crs.field) === v);
-          const layer = new ol.layer.Vector({ source: new ol.source.Vector({ features: fs }), style: vecStyle(col) });
-          layer.set("title", `${r.name} · ${v}`);
-          return { id: ++uid, title: `${v === "" || v == null ? "(bo'sh)" : v} — ${fs.length}`, layer, color: col, extent: layer.getSource().getExtent() };
-        });
-        const group = new ol.layer.Group({ layers: children.map(c => c.layer), zIndex: 25 });
-        const ext = ol.extent.createEmpty();
-        children.forEach(c => ol.extent.extend(ext, c.extent));
-        item = { id: ++uid, title: r.name, layer: group, color, children, extent: ext, meta: `${r.fmt ? r.fmt + " · " : ""}${crs.title} · ${feats.length} obyekt · ${crs.field} bo'yicha ${children.length} qatlam` };
-      } else {
-        const layer = new ol.layer.Vector({ source: new ol.source.Vector({ features: feats }), style: vecStyle(color), zIndex: sec.id === "uzkad" ? 25 : 20 });
-        layer.set("title", r.name);
-        item = { id: ++uid, title: r.name, layer, color, extent: layer.getSource().getExtent(), meta: `${r.fmt ? r.fmt + " · " : ""}${crs.title} · ${feats.length} ${r.points ? "nuqta" : "obyekt"}` };
-      }
+      Object.assign(rec, { gj: r.geojson, field, orig: canRe ? r.orig : null, fmt: r.fmt || "", points: !!r.points });
     } else {
-      const blob = await new Promise(ok => r.canvas.toBlob(ok, "image/png"));
-      const url = URL.createObjectURL(blob);
-      const layer = new ol.layer.Image({ zIndex: 10, source: new ol.source.ImageStatic({ url, imageExtent: r.extent, projection: crs.code, interpolate: true }) });
-      layer.set("title", r.name);
-      const ext = ol.proj.transformExtent(r.extent, crs.code, "EPSG:3857");
-      item = { id: ++uid, title: r.name, layer, color, extent: ext, urls: [url], meta: `${crs.title} · ${r.size.join("×")} px` };
+      rec.blob = await new Promise(ok => r.canvas.toBlob(ok, "image/png"));
+      Object.assign(rec, { extent: r.extent, size: r.size });
       crs.warn = crs.warn.concat(r.warn || []);
     }
-    if (canRe) item.re = { r, code: crs.code, title: crs.title };
-    map.addLayer(item.layer);
+    const item = buildItem(rec, sec);
     sec.items.unshift(item);
     if (collapsed.delete(sec.id)) store.set("collapsed", [...collapsed]);
     render();
     if (item.extent && isFinite(item.extent[0])) map.getView().fit(item.extent, { padding: [40, 40, 40, 40], maxZoom: 18, duration: 500 });
+    await saveRec(rec);
     const w = [...crs.warn, ...(r.warn && r.kind === "vector" ? r.warn : [])];
     if (item.extent && isFinite(item.extent[0]) && !inUzRegion(item.extent)) w.push("qatlam O'zbekiston hududidan tashqariga tushdi — koordinata tizimini tekshiring");
-    return { name: r.name, warn: w };
+    return { name: r.name, warn: w, item };
   }
+
+  // Saqlangan yozuvdan xarita qatlamini yasash
+  function buildItem(rec, sec) {
+    let item;
+    if (rec.kind === "vector") {
+      const feats = gjFmt.readFeatures(rec.gj);
+      feats.forEach(f => f.set("__layer", rec.name, true));
+      const head = `${rec.fmt ? rec.fmt + " · " : ""}${rec.title}`;
+      if (rec.field) {
+        const vals = [...new Set(feats.map(f => f.get(rec.field)))].sort((a, b) => String(a).localeCompare(String(b), "uz", { numeric: true }));
+        const hidden = new Set(rec.hidden || []);
+        const children = vals.map((v, i) => {
+          const col = PALETTE[i % PALETTE.length];
+          const fs = feats.filter(f => f.get(rec.field) === v);
+          const layer = new ol.layer.Vector({ source: new ol.source.Vector({ features: fs }), style: vecStyle(col), visible: !hidden.has(String(v)) });
+          layer.set("title", `${rec.name} · ${v}`);
+          return { id: ++uid, key: String(v), title: `${v === "" || v == null ? "(bo'sh)" : v} — ${fs.length}`, layer, color: col, extent: layer.getSource().getExtent() };
+        });
+        const group = new ol.layer.Group({ layers: children.map(c => c.layer), zIndex: 25 });
+        const ext = ol.extent.createEmpty();
+        children.forEach(c => ol.extent.extend(ext, c.extent));
+        item = { id: ++uid, title: rec.name, layer: group, color: rec.color, children, extent: ext, meta: `${head} · ${feats.length} obyekt · ${rec.field} bo'yicha ${children.length} qatlam` };
+      } else {
+        const layer = new ol.layer.Vector({ source: new ol.source.Vector({ features: feats }), style: vecStyle(rec.color), zIndex: sec.id === "uzkad" ? 25 : 20 });
+        layer.set("title", rec.name);
+        item = { id: ++uid, title: rec.name, layer, color: rec.color, extent: layer.getSource().getExtent(), meta: `${head} · ${feats.length} ${rec.points ? "nuqta" : "obyekt"}` };
+      }
+    } else {
+      let code = rec.code;
+      if (!proj4.defs(code)) code = CRS.register(rec.crsText).code;
+      const url = URL.createObjectURL(rec.blob);
+      const layer = new ol.layer.Image({ zIndex: 10, source: new ol.source.ImageStatic({ url, imageExtent: rec.extent, projection: code, interpolate: true }) });
+      layer.set("title", rec.name);
+      item = { id: ++uid, title: rec.name, layer, color: rec.color, extent: ol.proj.transformExtent(rec.extent, code, "EPSG:3857"), urls: [url], meta: `${rec.title} · ${(rec.size || []).join("×")} px` };
+    }
+    item.rec = rec;
+    if (rec.canRe) item.re = { code: rec.code, title: rec.title };
+    item.layer.setVisible(rec.vis !== false);
+    item.layer.setOpacity(rec.op ?? 1);
+    map.addLayer(item.layer);
+    return item;
+  }
+
+  // Sahifa ochilganda saqlangan qatlamlarni tiklash
+  DB.all().then(recs => {
+    if (!recs?.length) return;
+    recs.sort((a, b) => a.t - b.t);
+    let n = 0;
+    for (const rec of recs) {
+      const sec = sections.find(x => x.id === rec.sec && x.upload);
+      if (!sec) continue;
+      try { sec.items.unshift(buildItem(rec, sec)); n++; } catch (e) { console.error(e); }
+    }
+    render();
+    if (n) toast(`Saqlangan ${n} ta qatlam tiklandi`);
+  }).catch(e => console.error(e));
 
   async function handleFiles(files, secId) {
     const sec = sections.find(s => s.id === secId);
@@ -840,5 +930,5 @@
   }).catch(() => {});
 
   render();
-  window.geoportal = { map, sections, toast, esc, busy: false, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
+  window.geoportal = { map, sections, toast, dialog, esc, busy: false, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
 }
