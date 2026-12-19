@@ -451,6 +451,7 @@
   map.addOverlay(popup);
   $("popupClose").onclick = () => { $("popup").classList.remove("open"); popup.setPosition(undefined); };
   map.on("singleclick", e => {
+    if (window.geoportal?.busy) return; // chizish/tahrirlash paytida ma'lumot oynasi ochilmaydi
     // Avval yuklangan qatlamlar, keyin ma'muriy chegaralar
     let hit = null;
     map.forEachFeatureAtPixel(e.pixel, (f, l) => { hit = { f, l }; return true; }, { hitTolerance: 4, layerFilter: l => !ADMIN.includes(l) && l !== mark });
@@ -716,5 +717,5 @@
   }).catch(() => {});
 
   render();
-  window.geoportal = { map, sections }; // konsoldan tekshirish uchun
+  window.geoportal = { map, sections, toast, esc, busy: false, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
 }

@@ -173,3 +173,16 @@ body.dragging #dropHint{display:grid}
 .stylerow input[type=range]{width:80px;accent-color:var(--accent)}
 .stylerow output{min-width:22px;color:var(--ink);font-variant-numeric:tabular-nums}
 .linkbtn{border:0;background:none;color:var(--accent);font:600 12px "Red Hat Text",system-ui,sans-serif;cursor:pointer;padding:4px 0}
+/* Chizish paneli (o'ngda) */
+#drawbar{position:absolute;right:10px;top:72px;z-index:4;display:flex;flex-direction:column;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 6px 20px rgba(0,0,0,.25);max-height:calc(100% - 130px);overflow-y:auto;scrollbar-width:thin}
+#drawbar .db-g{font:700 9.5px "Red Hat Text",system-ui,sans-serif;color:var(--muted);text-align:center;padding:5px 0 2px;border-top:1px solid var(--line);margin-top:2px}
+#drawbar .db-g:first-child{border-top:0;margin-top:0}
+#drawbar button{width:38px;height:36px;border:0;border-radius:7px;background:transparent;color:var(--ink);display:grid;place-items:center;cursor:pointer;flex:none}
+#drawbar button:hover{background:rgba(224,17,95,.16);color:var(--accent)}
+#drawbar button[aria-pressed=true]{background:var(--accent);color:#fff}
+#drawbar button[disabled]{opacity:.35;cursor:default;background:transparent;color:var(--ink)}
+#drawbar .db-toggle{border-top:1px solid var(--line);border-radius:0 0 7px 7px;height:26px}
+#drawbar.min > :not(.db-toggle){display:none}
+#drawbar.min .db-toggle svg{transform:rotate(180deg)}
+#drawHint{position:absolute;left:50%;bottom:56px;transform:translateX(-50%);z-index:5;background:var(--accent);color:#fff;font:600 13px "Red Hat Text",system-ui,sans-serif;padding:7px 14px;border-radius:9px;box-shadow:0 4px 14px rgba(0,0,0,.3);max-width:min(620px,90%);text-align:center}
+.ol-rotate{display:none}
