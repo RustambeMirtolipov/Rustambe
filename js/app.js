@@ -29,19 +29,26 @@
 
   /* ---------- Ma'muriy chegaralar ---------- */
   const gjFmt = new ol.format.GeoJSON({ dataProjection: "EPSG:4326", featureProjection: "EPSG:3857" });
+  // Chegaralar rangi va qalinligi: foydalanuvchi o'zgartiradi, brauzerda saqlanadi
+  const ADM_DEF = { adm0: { color: "#c8102e", width: 2.6, dash: false }, adm1: { color: "#ffd23f", width: 1.6, dash: true },
+                    adm2: { color: "#ff8c1a", width: 1.2, dash: false }, adm3: { color: "#00c2d1", width: 1, dash: false } };
+  const admSt = {};
+  let savedAdm = {}; try { savedAdm = JSON.parse(localStorage.getItem("gp_admStyle")) || {}; } catch {}
+  for (const k in ADM_DEF) admSt[k] = { ...ADM_DEF[k], ...(savedAdm[k] || {}) };
+  const admStroke = k => new ol.style.Stroke({ color: admSt[k].color, width: admSt[k].width, lineDash: admSt[k].dash ? [admSt[k].width * 5, admSt[k].width * 3] : undefined });
   const adm0 = new ol.layer.Vector({
     zIndex: 40,
     source: new ol.source.Vector({ features: gjFmt.readFeatures(window.UZ_ADM0) }),
-    style: [
-      new ol.style.Style({ stroke: new ol.style.Stroke({ color: "rgba(255,255,255,.85)", width: 6 }) }),
-      new ol.style.Style({ stroke: new ol.style.Stroke({ color: "#c8102e", width: 2.6 }) })
+    style: () => [
+      new ol.style.Style({ stroke: new ol.style.Stroke({ color: "rgba(255,255,255,.85)", width: admSt.adm0.width + 3.4 }) }),
+      new ol.style.Style({ stroke: admStroke("adm0") })
     ]
   });
   const adm1 = new ol.layer.Vector({
     zIndex: 39, declutter: true,
     source: new ol.source.Vector({ features: gjFmt.readFeatures(window.UZ_ADM1) }),
     style: (f, res) => [
-      new ol.style.Style({ stroke: new ol.style.Stroke({ color: "#ffd23f", width: 1.6, lineDash: [8, 5] }) }),
+      new ol.style.Style({ stroke: admStroke("adm1") }),
       ...(res < 2500 ? [new ol.style.Style({
         geometry: labelPoint,
         text: new ol.style.Text({
@@ -68,7 +75,7 @@
   const adm2 = new ol.layer.Vector({
     zIndex: 38, declutter: true, visible: false, source: new ol.source.Vector(),
     style: (f, res) => [
-      new ol.style.Style({ stroke: new ol.style.Stroke({ color: "#ff8c1a", width: 1.2 }), fill: hitFill }),
+      new ol.style.Style({ stroke: admStroke("adm2"), fill: hitFill }),
       ...(res < 300 ? [new ol.style.Style({ geometry: labelPoint, text: labelStyle(f.get("Tuman"), 12) })] : [])
     ]
   });
@@ -76,7 +83,7 @@
   const adm3 = new ol.layer.Vector({
     zIndex: 37, declutter: true, visible: false, minZoom: 11, source: new ol.source.Vector(),
     style: (f, res) => [
-      new ol.style.Style({ stroke: new ol.style.Stroke({ color: "#00c2d1", width: 1 }), fill: hitFill }),
+      new ol.style.Style({ stroke: admStroke("adm3"), fill: hitFill }),
       ...(res < 20 ? [new ol.style.Style({ geometry: labelPoint, text: labelStyle(f.get("MFY nomi"), 11) })] : [])
     ]
   });
@@ -120,10 +127,10 @@
   const sections = [
     { id: "base", title: "Asosiy xaritalar", short: "AX", color: "#0b1f4b", radio: true, items: baseItems },
     { id: "admin", title: "Ma'muriy-hududiy chegaralar", short: "MH", color: "#c8102e", items: [
-      { id: "adm0", title: "Respublika chegarasi", layer: adm0, color: "#c8102e", meta: "UZB_boundary · WGS-84" },
-      { id: "adm1", title: "Viloyatlar chegarasi", layer: adm1, color: "#ffd23f", meta: "14 hudud" },
-      { id: "adm2", title: "Tumanlar chegarasi", layer: adm2, color: "#ff8c1a", meta: "205 tuman · yoqilganda yuklanadi" },
-      { id: "adm3", title: "MFY chegarasi", layer: adm3, color: "#00c2d1", meta: "9379 MFY · 11-masshtabdan, ekrandagi viloyat yuklanadi" }
+      { id: "adm0", title: "Respublika chegarasi", layer: adm0, color: admSt.adm0.color, adm: "adm0", meta: "UZB_boundary · WGS-84" },
+      { id: "adm1", title: "Viloyatlar chegarasi", layer: adm1, color: admSt.adm1.color, adm: "adm1", meta: "14 hudud" },
+      { id: "adm2", title: "Tumanlar chegarasi", layer: adm2, color: admSt.adm2.color, adm: "adm2", meta: "205 tuman · yoqilganda yuklanadi" },
+      { id: "adm3", title: "MFY chegarasi", layer: adm3, color: admSt.adm3.color, adm: "adm3", meta: "9379 MFY · 11-masshtabdan, ekrandagi viloyat yuklanadi" }
     ] },
     ...C.groups.map(g => ({ ...g, upload: true, items: [] }))
   ];
@@ -155,6 +162,11 @@
         ${!child ? `<button data-act="opts" title="Shaffoflik va ma'lumot" aria-label="Sozlamalar" class="${opened.has(it.id) ? "on" : ""}">${icon.gear}</button>` : ""}
         ${sec.upload && !child ? `<button data-act="del" title="O'chirish" aria-label="O'chirish">${icon.del}</button>` : ""}</div>`;
     const more = !sec.radio && !child && opened.has(it.id) ? `<div class="opts">${it.meta ? `<div class="meta">${esc(it.meta)}</div>` : ""}
+      ${it.adm ? `<div class="stylerow">
+        <label>Rang <input type="color" value="${admSt[it.adm].color}" data-act="acolor" aria-label="Chiziq rangi"></label>
+        <label>Qalinlik <input type="range" min="0.5" max="8" step="0.5" value="${admSt[it.adm].width}" data-act="awidth" aria-label="Chiziq qalinligi"><output>${admSt[it.adm].width}</output></label>
+        <label class="h-chk"><input type="checkbox" ${admSt[it.adm].dash ? "checked" : ""} data-act="adash"> Uzuq chiziq</label>
+        <button type="button" class="linkbtn" data-act="areset">Asl holi</button></div>` : ""}
       <div class="opacity">Shaffoflik <input type="range" min="0" max="1" step="0.05" value="${it.layer.getOpacity()}" data-act="op" aria-label="Shaffoflik"></div></div>` : "";
     return `<div class="item" data-sec="${sec.id}" data-id="${it.id}">
       <input type="${type}" name="${sec.id}" ${vis ? "checked" : ""} id="chk_${it.id}" data-act="vis">
@@ -207,6 +219,7 @@
     if (!row) return;
     const { sec, it } = findItem(row.dataset.sec, +row.dataset.id || row.dataset.id);
     if (act === "kids") return toggleKey("kids:" + it.id);
+    if (act === "areset") return setAdm(it, { ...ADM_DEF[it.adm] }, true);
     if (act === "opts") { opened.has(it.id) ? opened.delete(it.id) : opened.add(it.id); return render(); }
     if (act === "zoom" && it.extent) map.getView().fit(it.extent, { padding: [40, 40, 40, 40], maxZoom: 19, duration: 400 });
     if (act === "del") {
@@ -221,12 +234,28 @@
     const t = e.target, row = t.closest(".item");
     if (!row) return;
     const { sec, it } = findItem(row.dataset.sec, +row.dataset.id || row.dataset.id);
+    if (t.dataset.act === "adash") return setAdm(it, { dash: t.checked });
     if (t.dataset.act === "vis") {
       if (sec.radio) { sec.items.forEach(i => i.layer.setVisible(i === it)); render(); }
       else it.layer.setVisible(t.checked);
     }
   });
+  // Chegara uslubini o'zgartirish
+  function setAdm(it, patch, rerender) {
+    Object.assign(admSt[it.adm], patch);
+    it.color = admSt[it.adm].color;
+    try { localStorage.setItem("gp_admStyle", JSON.stringify(admSt)); } catch {}
+    it.layer.changed();
+    if (rerender) render();
+  }
   tree.addEventListener("input", e => {
+    const a = e.target.dataset.act;
+    if (a === "acolor" || a === "awidth") {
+      const row = e.target.closest(".item"), { it } = findItem(row.dataset.sec, row.dataset.id);
+      if (a === "acolor") { setAdm(it, { color: e.target.value }); row.querySelector(".swatch").style.cssText = `border-color:${it.color};background:${it.color}33`; }
+      else { setAdm(it, { width: +e.target.value }); e.target.nextElementSibling.textContent = e.target.value; }
+      return;
+    }
     if (e.target.dataset.act !== "op") return;
     const row = e.target.closest(".item");
     findItem(row.dataset.sec, +row.dataset.id || row.dataset.id).it.layer.setOpacity(+e.target.value);
@@ -380,12 +409,12 @@
     toast(`Fayllar o'qilmoqda: ${files.length} ta…`);
     try {
       const { results, notes } = await Loaders.read(files);
-      if (sec.split || sec.id === "chegara") {
+      if (sec.split) {
         results.filter(r => r.kind === "raster").forEach(r => notes.push(`${r.name}: bu guruhga faqat .shp yuklanadi`));
       }
       const ok = [];
       for (const r of results) {
-        if ((sec.split || sec.id === "chegara") && r.kind === "raster") continue;
+        if ((sec.split) && r.kind === "raster") continue;
         try { const a = await addResult(r, sec); if (a) ok.push(a); }
         catch (e) { console.error(e); notes.push(`${r.name}: ${e.message}`); }
       }
@@ -411,7 +440,7 @@
     let secId = g && sections.find(s => s.id === g.dataset.sec)?.upload ? g.dataset.sec : null;
     if (!secId) {
       const hasRaster = files.some(f => /\.(tiff?|jpe?g|png)$/i.test(f.name));
-      secId = hasRaster ? "orto" : "chegara";
+      secId = hasRaster ? "orto" : "qx";
       toast(`Fayl "${sections.find(s => s.id === secId).title}" guruhiga yuklanmoqda. Boshqa guruh uchun faylni paneldagi guruh ustiga tashlang.`);
     }
     handleFiles(files, secId);

@@ -167,3 +167,9 @@ body.dragging #dropHint{display:grid}
   .brand p{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.stylerow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:12px;color:var(--muted);margin:4px 0}
+.stylerow label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.stylerow input[type=color]{width:34px;height:26px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer}
+.stylerow input[type=range]{width:80px;accent-color:var(--accent)}
+.stylerow output{min-width:22px;color:var(--ink);font-variant-numeric:tabular-nums}
+.linkbtn{border:0;background:none;color:var(--accent);font:600 12px "Red Hat Text",system-ui,sans-serif;cursor:pointer;padding:4px 0}

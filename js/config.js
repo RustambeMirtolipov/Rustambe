@@ -24,8 +24,6 @@ window.PORTAL = {
   groups: [
     { id: "qx",     title: "Qishloq xo'jaligi kartasi", short: "QX", color: "#2e9e5b",
       accept: ".tif,.tiff,.tfw,.prj,.zip,.shp,.dbf,.shx,.cpg,.jpg,.jpeg,.jgw,.jpgw,.png,.pgw,.pngw,.wld,.x-feat,.rar" },
-    { id: "chegara",title: "Chegara",                   short: "CH", color: "#e0115f",
-      accept: ".shp,.dbf,.shx,.prj,.cpg,.zip" },
     { id: "orto",   title: "Ortofotoplan",              short: "OF", color: "#2f6fe0",
       accept: ".tif,.tiff,.tfw,.prj,.zip,.shp,.dbf,.shx,.cpg,.jpg,.jpeg,.jgw,.jpgw,.png,.pgw,.pngw,.wld,.x-feat,.rar" },
     { id: "uzkad",  title: "UZKAD ma'lumotlari",        short: "UK", color: "#f08a00", split: true,
