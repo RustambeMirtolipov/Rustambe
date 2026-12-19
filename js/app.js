@@ -148,7 +148,7 @@
   // Yig'ilgan bo'limlar brauzerda eslab qolinadi
   const store = { get(k, d) { try { return JSON.parse(localStorage.getItem("gp_" + k)) ?? d; } catch { return d; } },
                   set(k, v) { try { localStorage.setItem("gp_" + k, JSON.stringify(v)); } catch {} } };
-  const collapsed = new Set(store.get("collapsed", ["sub:base:Boshqa manbalar", ...C.groups.map(g => g.id)]));
+  const collapsed = new Set(store.get("collapsed", ["sub:base:Boshqa manbalar", ...C.groups.filter(g => g.id !== "imp").map(g => g.id)]));
   const opened = new Set(); // sozlamalari ochilgan qatlamlar
   const toggleKey = k => { collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); store.set("collapsed", [...collapsed]); render(); };
 
@@ -199,7 +199,7 @@
       } else {
         body = sec.items.map(it => itemRow(sec, it) + (it.children && !collapsed.has("kids:" + it.id) ? `<div class="sub">${it.children.map(c => itemRow(sec, c, true)).join("")}</div>` : "")).join("");
       }
-      const empty = sec.upload && !sec.items.length ? `<p class="hint">${sec.split ? "UZKAD .shp yoki .zip yuklang (+). Maydon bo'yicha ichki qatlamlarga ajratiladi." : "Fayl yuklanmagan. Yuklash uchun + ni bosing."}</p>` : "";
+      const empty = sec.upload && !sec.items.length ? `<p class="hint">${sec.id === "imp" ? "DXF, KML/KMZ, GPX, GeoJSON, SHP, TXT/CSV/Excel (No, X, Y, H) faylini + bilan yuklang yoki xaritaga sudrab tashlang. Tizim va zona avtomatik aniqlanadi." : sec.split ? "UZKAD .shp yoki .zip yuklang (+). Maydon bo'yicha ichki qatlamlarga ajratiladi." : "Fayl yuklanmagan. Yuklash uchun + ni bosing."}</p>` : "";
       const n = sec.radio ? "" : sec.items.length || "";
       return `<div class="group ${collapsed.has(sec.id) ? "collapsed" : ""}" data-sec="${sec.id}">
         <div class="g-head" data-act="toggle" role="button" tabindex="0" aria-expanded="${!collapsed.has(sec.id)}">${icon.caret}
@@ -341,27 +341,52 @@
 
   async function resolveCrs(r, sec) {
     const isVec = r.kind === "vector";
-    const fields = isVec && sec.split && r.geojson.features.length ? splitFields(r.geojson.features) : null;
+    const fields = isVec && sec.split === true && r.geojson.features.length ? splitFields(r.geojson.features) : null;
     let prjInfo = null, warn = [];
     if (r.prj) { try { prjInfo = CRS.register(r.prj); warn = prjInfo.warn; } catch (e) { warn.push(".prj o'qilmadi: " + e.message); } }
-    if (!prjInfo && r.epsg && proj4.defs(r.epsg)) prjInfo = { code: r.epsg, title: r.epsg, warn: [] };
+    if (!prjInfo && r.epsg && proj4.defs(r.epsg)) prjInfo = { code: r.epsg, title: r.epsg === "EPSG:4326" ? "WGS-84 (gradus)" : r.epsg, warn: [] };
     if (prjInfo && !fields) return { code: prjInfo.code, title: prjInfo.title, warn };
 
-    const guess = CRS.guess(r.sample?.[0], r.sample?.[1]);
+    // .prj yo'q: koordinatalarga qarab tizim va zonani aniqlaymiz
+    const det = prjInfo ? null : CRS.detect(r.sample?.[0], r.sample?.[1]);
+    if (det?.swap && isVec) { CRS.swapXY(r.geojson); r.sample = [r.sample[1], r.sample[0]]; warn.push("X va Y o'rni almashtirildi"); }
+    const zNow = sys === "sk42" ? pickZone(gkZone(centerLon())) : pickZone(zoneOf(centerLon()));
+    const def = sys === "sk42" ? `SK42:GK${zNow}` : `EPSG:326${zNow}`;
+    if (det?.sure && (!det.swap || isVec) && !fields) {
+      const t = CRS.LIST.find(c => c.code === det.code)?.title || det.code;
+      return { code: det.code, title: t, warn: warn.concat([`tizim avtomatik aniqlandi: ${t}`]) };
+    }
+    const guess = det?.code || def;
+    const why = !det ? "Koordinatalardan tizimni aniqlab bo'lmadi — tanlang."
+      : det.kind === "plain" ? `Koordinatada zona raqami yo'q, shuning uchun yuqorida tanlangan tizim (${sys === "sk42" ? "SK-42" : "WGS-84"}) va xarita markazidagi ${zNow}-zona taklif qilindi. To'g'ri zonani tanlang.`
+      : "Taxminiy tizim tanlandi, tekshiring.";
     const text = prjInfo
       ? `"${r.name}" — ${isVec ? r.count + " ta obyekt" : "rastr"}. Koordinata tizimi fayldan olindi.`
-      : `"${r.name}" faylida .prj yo'q${r.epsg ? ` (ichida ${r.epsg}, lekin u ro'yxatda yo'q)` : ""}. Namuna koordinata: ${r.sample ? r.sample.map(v => +v.toFixed(3)).join(", ") : "—"}. ${guess ? "Taxminiy tizim tanlandi, tekshiring." : "Tizimni tanlang."}`;
-    const ans = await ask({ title: isVec && sec.split ? "UZKAD qatlamini sozlash" : "Koordinata tizimi", text, guess: guess || (sys === "sk42" ? `SK42:GK${gkZone(centerLon())}` : "EPSG:4326"), prjTitle: prjInfo?.title, fields, needCrs: !prjInfo });
+      : `"${r.name}"${r.fmt ? ` (${r.fmt})` : ""}: koordinata tizimi ko'rsatilmagan. Namuna: ${r.sample ? r.sample.map(v => +v.toFixed(3)).join(", ") : "—"}. ${why}`;
+    const ans = await ask({ title: fields ? "UZKAD qatlamini sozlash" : "Koordinata tizimi", text, guess, prjTitle: prjInfo?.title, fields, needCrs: !prjInfo });
     if (!ans) return null;
     if (ans.crs === "__prj") return { code: prjInfo.code, title: prjInfo.title, warn, field: ans.field };
     const reg = CRS.register(ans.crs);
     return { code: reg.code, title: reg.title, warn: warn.concat(reg.warn), field: ans.field };
   }
 
+  const labelTxt = (f, res) => {
+    const t = f.get("__label");
+    if (t == null || res > (f.get("__text") ? 20 : 8)) return null;
+    return new ol.style.Text({ text: String(t), font: f.get("__text") ? "12px system-ui,sans-serif" : "600 11px system-ui,sans-serif", offsetY: f.get("__text") ? 0 : -12,
+      fill: new ol.style.Fill({ color: "#111" }), stroke: new ol.style.Stroke({ color: "#fff", width: 3 }), overflow: true });
+  };
   function vecStyle(color) {
     const stroke = new ol.style.Stroke({ color, width: 2 });
     const fill = new ol.style.Fill({ color: color + "2e" });
-    return new ol.style.Style({ stroke, fill, image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color }), stroke: new ol.style.Stroke({ color: "#fff", width: 1.5 }) }) });
+    const base = new ol.style.Style({ stroke, fill, image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color }), stroke: new ol.style.Stroke({ color: "#fff", width: 1.5 }) }) });
+    const txt = new ol.style.Style({ stroke, fill });
+    return (f, res) => {
+      const t = labelTxt(f, res);
+      if (f.get("__text")) { if (!t) return null; txt.setText(t); return txt; } // CAD matni: faqat yozuv
+      base.setText(t || null);
+      return base;
+    };
   }
 
   function inUzRegion(ext3857) {
@@ -372,13 +397,17 @@
   async function addResult(r, sec) {
     const crs = await resolveCrs(r, sec);
     if (!crs) return null;
-    const color = sec.color;
+    const color = sec.id === "imp" ? PALETTE[(sec.items.length + 2) % PALETTE.length] : sec.color;
     let item;
     if (r.kind === "vector") {
       CRS.geojsonToWgs(r.geojson, crs.code);
       const feats = gjFmt.readFeatures(r.geojson);
       feats.forEach(f => f.set("__layer", r.name, true));
-      if (sec.split && crs.field) {
+      if (!crs.field && r.splitBy && sec.split !== false) {
+        const n = new Set(feats.map(f => f.get(r.splitBy))).size;
+        if (n > 1 && n <= 80) crs.field = r.splitBy;
+      }
+      if (crs.field) {
         const vals = [...new Set(feats.map(f => f.get(crs.field)))].sort((a, b) => String(a).localeCompare(String(b), "uz", { numeric: true }));
         const children = vals.map((v, i) => {
           const col = PALETTE[i % PALETTE.length];
@@ -390,11 +419,11 @@
         const group = new ol.layer.Group({ layers: children.map(c => c.layer), zIndex: 25 });
         const ext = ol.extent.createEmpty();
         children.forEach(c => ol.extent.extend(ext, c.extent));
-        item = { id: ++uid, title: r.name, layer: group, color, children, extent: ext, meta: `${crs.title} · ${feats.length} obyekt · ${crs.field} bo'yicha ${children.length} qatlam` };
+        item = { id: ++uid, title: r.name, layer: group, color, children, extent: ext, meta: `${r.fmt ? r.fmt + " · " : ""}${crs.title} · ${feats.length} obyekt · ${crs.field} bo'yicha ${children.length} qatlam` };
       } else {
         const layer = new ol.layer.Vector({ source: new ol.source.Vector({ features: feats }), style: vecStyle(color), zIndex: sec.id === "uzkad" ? 25 : 20 });
         layer.set("title", r.name);
-        item = { id: ++uid, title: r.name, layer, color, extent: layer.getSource().getExtent(), meta: `${crs.title} · ${feats.length} obyekt` };
+        item = { id: ++uid, title: r.name, layer, color, extent: layer.getSource().getExtent(), meta: `${r.fmt ? r.fmt + " · " : ""}${crs.title} · ${feats.length} ${r.points ? "nuqta" : "obyekt"}` };
       }
     } else {
       const blob = await new Promise(ok => r.canvas.toBlob(ok, "image/png"));
@@ -410,7 +439,7 @@
     if (collapsed.delete(sec.id)) store.set("collapsed", [...collapsed]);
     render();
     if (item.extent && isFinite(item.extent[0])) map.getView().fit(item.extent, { padding: [40, 40, 40, 40], maxZoom: 18, duration: 500 });
-    const w = [...crs.warn];
+    const w = [...crs.warn, ...(r.warn && r.kind === "vector" ? r.warn : [])];
     if (item.extent && isFinite(item.extent[0]) && !inUzRegion(item.extent)) w.push("qatlam O'zbekiston hududidan tashqariga tushdi — koordinata tizimini tekshiring");
     return { name: r.name, warn: w };
   }
@@ -420,12 +449,12 @@
     toast(`Fayllar o'qilmoqda: ${files.length} ta…`);
     try {
       const { results, notes } = await Loaders.read(files);
-      if (sec.split) {
+      if (sec.split === true) {
         results.filter(r => r.kind === "raster").forEach(r => notes.push(`${r.name}: bu guruhga faqat .shp yuklanadi`));
       }
       const ok = [];
       for (const r of results) {
-        if ((sec.split) && r.kind === "raster") continue;
+        if (sec.split === true && r.kind === "raster") continue;
         try { const a = await addResult(r, sec); if (a) ok.push(a); }
         catch (e) { console.error(e); notes.push(`${r.name}: ${e.message}`); }
       }
@@ -451,7 +480,7 @@
     let secId = g && sections.find(s => s.id === g.dataset.sec)?.upload ? g.dataset.sec : null;
     if (!secId) {
       const hasRaster = files.some(f => /\.(tiff?|jpe?g|png)$/i.test(f.name));
-      secId = hasRaster ? "orto" : "qx";
+      secId = hasRaster ? "orto" : "imp";
       toast(`Fayl "${sections.find(s => s.id === secId).title}" guruhiga yuklanmoqda. Boshqa guruh uchun faylni paneldagi guruh ustiga tashlang.`);
     }
     handleFiles(files, secId);

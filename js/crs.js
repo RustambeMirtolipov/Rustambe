@@ -62,6 +62,28 @@
     return null;
   }
 
+  // Avtomatik aniqlash: {code|null (zonasiz GK/UTM), sure, swap, kind}
+  const inN = v => v > 3.8e6 && v < 5.4e6;           // O'zbekiston shimol (X) koordinatasi
+  const inE = v => v > 5e4 && v < 9.5e5;             // zonasiz sharq (Y)
+  function detect(x, y) {
+    if (!isFinite(x) || !isFinite(y)) return null;
+    if (x > 50 && x < 80 && y > 35 && y < 48) return { code: "EPSG:4326", sure: true, kind: "gradus" };
+    if (y > 50 && y < 80 && x > 35 && x < 48) return { code: "EPSG:4326", sure: true, swap: true, kind: "gradus" };
+    const zx = Math.floor(x / 1e6), zy = Math.floor(y / 1e6);
+    if (zx >= 10 && zx <= 13 && inN(y) && inE(x % 1e6)) return { code: `EPSG:284${zx}`, sure: true, kind: "gk", zone: zx };
+    if (zy >= 10 && zy <= 13 && inN(x) && inE(y % 1e6)) return { code: `EPSG:284${zy}`, sure: true, swap: true, kind: "gk", zone: zy };
+    if (Math.abs(x) > 5e6 && Math.abs(x) < 9.5e6 && y > 4e6 && y < 6.2e6) return { code: "EPSG:3857", sure: true, kind: "mercator" };
+    if (inE(x) && inN(y)) return { code: null, sure: false, kind: "plain" };
+    if (inE(y) && inN(x)) return { code: null, sure: false, swap: true, kind: "plain" };
+    return null;
+  }
+  // X va Y o'rnini almashtirish (joyida)
+  function swapXY(gj) {
+    const walk = c => (typeof c[0] === "number" ? ([c[0], c[1]] = [c[1], c[0]]) : c.forEach(walk));
+    (gj.features || []).forEach(f => f.geometry?.coordinates && walk(f.geometry.coordinates));
+    return gj;
+  }
+
   // GeoJSON koordinatalarini WGS-84 ga o'tkazish (joyida).
   function geojsonToWgs(gj, code) {
     if (code === "EPSG:4326") return gj;
@@ -72,5 +94,5 @@
     return gj;
   }
 
-  window.CRS = { LIST, register, guess, geojsonToWgs, TOWGS, gkDef: gk };
+  window.CRS = { LIST, register, guess, detect, swapXY, geojsonToWgs, TOWGS, gkDef: gk };
 })();

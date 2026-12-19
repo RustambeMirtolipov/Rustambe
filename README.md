@@ -8,7 +8,7 @@ Papkani yuklab oling va `index.html` ni Chrome/Edge da oching. Internet kerak (k
 - `css/style.css` — ko'rinish
 - `js/config.js` — **portal nomi**, fon xaritalari, qatlam guruhlari (shu yerda o'zgartiriladi)
 - `js/crs.js` — koordinata tizimlari (SK-42 Gauss-Kryuger 10–13 zonalar, UTM 40–43N, WGS-84)
-- `js/loaders.js` — fayl o'qish (.zip, .shp, GeoTIFF, .tif/.jpg/.png + world fayl)
+- `js/loaders.js` — fayl o'qish (.zip, .shp, GeoTIFF, .tif/.jpg/.png + world fayl, DXF, KML/KMZ, GPX, GeoJSON, TXT/CSV/Excel)
 - `js/app.js` — xarita, qatlamlar paneli, popup
 - `data/uz_boundaries.js` — respublika va viloyatlar chegarasi (UZB_boundary dan, WGS-84)
 - `data/tuman.js` — 205 tuman (yoqilganda yuklanadi)
@@ -39,3 +39,10 @@ Papkani yuklab oling va `index.html` ni Chrome/Edge da oching. Internet kerak (k
 - O'ng tomonda chizish va tahrirlash asboblari; "Poligonlar" bo'limi va KML / SHP / Excel eksport
 
 © 2026 Muallif: Mirtolipov Rustambek. Barcha huquqlar himoyalangan.
+
+## Import (2026-12-19)
+- "Import" guruhi (+ yoki xaritaga sudrab tashlash): DXF, KML, KMZ, GPX, GeoJSON, SHP/ZIP, TXT/CSV/XYZ, Excel (.xlsx/.xls/.ods)
+- TXT/Excel nuqtalari: No, X, Y, H (X — shimol, Y — sharq); sarlavha bo'lsa ustunlar nomidan, bo'lmasa tartibdan; vergul/nuqta-vergul/tab/bo'shliq; o'nlik vergul
+- DXF: LINE, (LW)POLYLINE (yoylar bilan), POINT, CIRCLE, ARC, SPLINE, TEXT/MTEXT, INSERT; AutoCAD qatlamlari bo'yicha ichki qatlamlarga ajratiladi; UTF-8 yoki windows-1251
+- Tizim va zona avtomatik: gradus, SK-42 GK (zona raqami bilan, 10–13), Web Mercator — so'ramasdan; X/Y almashgan bo'lsa tuzatiladi. Zona raqamisiz GK/UTM — tanlangan tizim va xarita markazidagi zona taklif qilinadi, tasdiqlanadi. Yonida .prj bo'lsa — undan olinadi
+- O'qilmaydiganlar (tushuntirish chiqadi): .dwg (DXF qilib saqlang), .map (MapInfo/Ozi — aniqlashtiriladi), .tab, .gdb, .lyr/.lyrx, .mxd/.aprx, .qgz/.qgs, .gpkg

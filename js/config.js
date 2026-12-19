@@ -22,6 +22,8 @@ window.PORTAL = {
 
   // Ma'lumot qatlamlari guruhlari. accept — qabul qilinadigan fayl turlari.
   groups: [
+    { id: "imp",    title: "Import (DXF, KML, TXT, Excel…)", short: "IM", color: "#8e24aa", split: "auto",
+      accept: ".dxf,.dwg,.kml,.kmz,.gpx,.geojson,.json,.txt,.csv,.xyz,.xlsx,.xls,.ods,.zip,.shp,.dbf,.shx,.prj,.cpg,.map,.tab,.gpkg,.qgz,.qgs,.lyr,.lyrx,.mxd,.aprx" },
     { id: "qx",     title: "Qishloq xo'jaligi kartasi", short: "QX", color: "#2e9e5b",
       accept: ".tif,.tiff,.tfw,.prj,.zip,.shp,.dbf,.shx,.cpg,.jpg,.jpeg,.jgw,.jpgw,.png,.pgw,.pngw,.wld,.x-feat,.rar" },
     { id: "orto",   title: "Ortofotoplan",              short: "OF", color: "#2f6fe0",
