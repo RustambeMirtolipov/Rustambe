@@ -23,6 +23,8 @@
       <p id="portalSub">Elektron xarita portali · WGS-84</p>
     </div>
   </div>
+  <label class="sys" for="sysSelect"><span>Koordinata tizimi</span>
+    <select id="sysSelect"><option value="wgs">WGS-84</option><option value="sk42">SK-42</option></select></label>
   <form id="goto" autocomplete="off">
     <input id="gotoInput" type="text" placeholder="Koordinata: 41.3111, 69.2797" aria-label="Koordinataga o'tish">
     <button type="submit" class="btn">O'tish</button>
@@ -33,14 +35,15 @@
   <aside id="panel" aria-label="Qatlamlar">
     <div class="panel-head">
       <h2>Qatlamlar</h2>
-      <span class="crs-badge" title="Barcha qatlamlar WGS-84 (EPSG:4326) koordinatalariga keltiriladi">WGS-84</span>
+      <span class="crs-badge" title="Koordinatalar shu tizimda ko'rsatiladi. Qatlamlar xaritada WGS-84 asosida joylashtiriladi.">WGS-84</span>
     </div>
     <div id="layerTree"></div>
-    <p class="panel-foot">Fayllarni tegishli guruhga yuklang yoki xarita ustiga tashlang. Qatlam o'z koordinata tizimidan (.prj yoki tanlangan EPSG) WGS-84 ga avtomatik o'tkaziladi.</p>
+    <p class="panel-foot">Fayl yuklash: guruhdagi + tugmasi yoki faylni xaritaga tashlang. Barcha qatlamlar WGS-84 ga o'tkaziladi.</p>
+    <div id="panelResize" title="Panel kengligini o'zgartirish" aria-hidden="true"></div>
   </aside>
   <section id="mapWrap">
     <div id="map"></div>
-    <div id="coords" aria-live="polite"><span id="cLat">—</span><span id="cLon">—</span><span id="cDms"></span></div>
+    <div id="coords"><select id="coordFmt" aria-label="Koordinata ko'rinishi"></select><select id="zoneSelect" aria-label="Zona" hidden></select><span id="cText">—</span></div>
     <div id="dropHint">Faylni shu yerga tashlang</div>
     <div id="popup" class="ol-popup"><button id="popupClose" class="iconbtn sm" aria-label="Yopish">×</button><div id="popupBody"></div></div>
     <div id="toast" role="status"></div>

@@ -72,5 +72,5 @@
     return gj;
   }
 
-  window.CRS = { LIST, register, guess, geojsonToWgs };
+  window.CRS = { LIST, register, guess, geojsonToWgs, TOWGS, gkDef: gk };
 })();

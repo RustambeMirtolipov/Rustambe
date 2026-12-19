@@ -127,28 +127,38 @@
     ] },
     ...C.groups.map(g => ({ ...g, upload: true, items: [] }))
   ];
-  const collapsed = new Set();
+  // Yig'ilgan bo'limlar brauzerda eslab qolinadi
+  const store = { get(k, d) { try { return JSON.parse(localStorage.getItem("gp_" + k)) ?? d; } catch { return d; } },
+                  set(k, v) { try { localStorage.setItem("gp_" + k, JSON.stringify(v)); } catch {} } };
+  const collapsed = new Set(store.get("collapsed", ["sub:base:Boshqa manbalar", ...C.groups.map(g => g.id)]));
+  const opened = new Set(); // sozlamalari ochilgan qatlamlar
+  const toggleKey = k => { collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); store.set("collapsed", [...collapsed]); render(); };
 
   /* ---------- Panel ---------- */
   const tree = $("layerTree");
   const icon = {
     zoom: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z" fill="currentColor"/></svg>',
     del: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Z" fill="currentColor"/></svg>',
-    caret: '<svg class="g-caret" viewBox="0 0 24 24" width="18" height="18"><path d="m7 9 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>'
+    caret: '<svg class="g-caret" viewBox="0 0 24 24" width="18" height="18"><path d="m7 9 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+    gear: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2"/></svg>'
   };
 
   function itemRow(sec, it, child) {
     const vis = it.layer.getVisible();
     const type = sec.radio ? "radio" : "checkbox";
     const sw = it.color ? `<i class="swatch" style="border-color:${it.color};background:${it.color}33"></i>` : "";
-    const tools = sec.radio ? "" : `<div class="i-tools">
+    const kidKey = "kids:" + it.id;
+    const kids = it.children ? `<button data-act="kids" title="Ichki qatlamlar" aria-label="Ichki qatlamlarni yoyish" aria-expanded="${!collapsed.has(kidKey)}" class="${collapsed.has(kidKey) ? "" : "on"}">${icon.caret}</button>` : "";
+    const tools = sec.radio ? "" : `<div class="i-tools">${kids}
         ${it.extent ? `<button data-act="zoom" title="Qatlamga yaqinlashish" aria-label="Yaqinlashish">${icon.zoom}</button>` : ""}
+        ${!child ? `<button data-act="opts" title="Shaffoflik va ma'lumot" aria-label="Sozlamalar" class="${opened.has(it.id) ? "on" : ""}">${icon.gear}</button>` : ""}
         ${sec.upload && !child ? `<button data-act="del" title="O'chirish" aria-label="O'chirish">${icon.del}</button>` : ""}</div>`;
-    const op = !sec.radio && !child ? `<div class="opacity">Shaffoflik <input type="range" min="0" max="1" step="0.05" value="${it.layer.getOpacity()}" data-act="op" aria-label="Shaffoflik"></div>` : "";
-    const meta = it.meta && !child ? `<div class="meta">${esc(it.meta)}</div>` : "";
+    const more = !sec.radio && !child && opened.has(it.id) ? `<div class="opts">${it.meta ? `<div class="meta">${esc(it.meta)}</div>` : ""}
+      <div class="opacity">Shaffoflik <input type="range" min="0" max="1" step="0.05" value="${it.layer.getOpacity()}" data-act="op" aria-label="Shaffoflik"></div></div>` : "";
     return `<div class="item" data-sec="${sec.id}" data-id="${it.id}">
       <input type="${type}" name="${sec.id}" ${vis ? "checked" : ""} id="chk_${it.id}" data-act="vis">
-      <label for="chk_${it.id}">${sw}<span title="${esc(it.title)}">${esc(it.title)}</span></label>${tools}${meta}${op}</div>`;
+      <label for="chk_${it.id}" title="${esc(it.title + (it.meta ? " — " + it.meta : ""))}">${sw}<span>${esc(it.title)}</span></label>${tools}${more}</div>`;
   }
 
   function render() {
@@ -156,17 +166,24 @@
       let body = "";
       if (sec.radio) {
         const subs = [...new Set(sec.items.map(i => i.sub))];
-        body = subs.map(s => `<p class="hint" style="padding-left:6px;margin-top:6px">${esc(s)}</p>` + sec.items.filter(i => i.sub === s).map(i => itemRow(sec, i)).join("")).join("");
+        body = subs.map(s => {
+          const k = `sub:${sec.id}:${s}`, on = sec.items.find(i => i.sub === s && i.layer.getVisible());
+          return `<div class="subgroup ${collapsed.has(k) ? "collapsed" : ""}">
+            <div class="sg-head" data-act="sub" data-key="${esc(k)}" role="button" tabindex="0" aria-expanded="${!collapsed.has(k)}">${icon.caret}<span>${esc(s)}</span>
+            ${on ? `<em>${esc(on.title)}</em>` : ""}</div>
+            <div class="sg-body">${sec.items.filter(i => i.sub === s).map(i => itemRow(sec, i)).join("")}</div></div>`;
+        }).join("");
       } else {
-        body = sec.items.map(it => itemRow(sec, it) + (it.children ? `<div class="sub">${it.children.map(c => itemRow(sec, c, true)).join("")}</div>` : "")).join("");
+        body = sec.items.map(it => itemRow(sec, it) + (it.children && !collapsed.has("kids:" + it.id) ? `<div class="sub">${it.children.map(c => itemRow(sec, c, true)).join("")}</div>` : "")).join("");
       }
-      const up = sec.upload ? `<div class="g-actions"><button class="up-btn" data-act="upload" data-sec="${sec.id}">+ Fayl yuklash</button></div>
-        ${sec.items.length ? "" : `<p class="hint">${sec.split ? "UZKAD .shp (yoki .zip) faylini yuklang — ichki qatlamlarga ajratiladi" : "Fayl hali yuklanmagan"}</p>`}` : "";
+      const empty = sec.upload && !sec.items.length ? `<p class="hint">${sec.split ? "UZKAD .shp yoki .zip yuklang (+). Maydon bo'yicha ichki qatlamlarga ajratiladi." : "Fayl yuklanmagan. Yuklash uchun + ni bosing."}</p>` : "";
+      const n = sec.radio ? "" : sec.items.length || "";
       return `<div class="group ${collapsed.has(sec.id) ? "collapsed" : ""}" data-sec="${sec.id}">
         <div class="g-head" data-act="toggle" role="button" tabindex="0" aria-expanded="${!collapsed.has(sec.id)}">${icon.caret}
           <span class="g-icon" style="background:${sec.color}">${esc(sec.short)}</span>
-          <span class="g-title">${esc(sec.title)}</span><span class="g-count">${sec.radio ? "" : sec.items.length || ""}</span></div>
-        <div class="g-body">${up}${body}</div></div>`;
+          <span class="g-title">${esc(sec.title)}</span><span class="g-count">${n}</span>
+          ${sec.upload ? `<button class="g-up" data-act="upload" data-sec="${sec.id}" title="Fayl yuklash" aria-label="${esc(sec.title)}: fayl yuklash">${icon.plus}</button>` : ""}</div>
+        <div class="g-body">${empty}${body}</div></div>`;
     }).join("");
   }
 
@@ -183,15 +200,14 @@
     const t = e.target.closest("[data-act]");
     if (!t) return;
     const act = t.dataset.act;
-    if (act === "toggle") {
-      const id = t.closest(".group").dataset.sec;
-      collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id);
-      return render();
-    }
-    if (act === "upload") return pickFiles(t.dataset.sec);
+    if (act === "upload") { e.stopPropagation(); return pickFiles(t.dataset.sec); }
+    if (act === "toggle") return toggleKey(t.closest(".group").dataset.sec);
+    if (act === "sub") return toggleKey(t.dataset.key);
     const row = t.closest(".item");
     if (!row) return;
     const { sec, it } = findItem(row.dataset.sec, +row.dataset.id || row.dataset.id);
+    if (act === "kids") return toggleKey("kids:" + it.id);
+    if (act === "opts") { opened.has(it.id) ? opened.delete(it.id) : opened.add(it.id); return render(); }
     if (act === "zoom" && it.extent) map.getView().fit(it.extent, { padding: [40, 40, 40, 40], maxZoom: 19, duration: 400 });
     if (act === "del") {
       map.removeLayer(it.layer);
@@ -200,13 +216,13 @@
       render();
     }
   });
-  tree.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.dataset.act === "toggle") { e.preventDefault(); e.target.click(); } });
+  tree.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && /^(toggle|sub)$/.test(e.target.dataset.act)) { e.preventDefault(); e.target.click(); } });
   tree.addEventListener("change", e => {
     const t = e.target, row = t.closest(".item");
     if (!row) return;
     const { sec, it } = findItem(row.dataset.sec, +row.dataset.id || row.dataset.id);
     if (t.dataset.act === "vis") {
-      if (sec.radio) sec.items.forEach(i => i.layer.setVisible(i === it));
+      if (sec.radio) { sec.items.forEach(i => i.layer.setVisible(i === it)); render(); }
       else it.layer.setVisible(t.checked);
     }
   });
@@ -218,6 +234,14 @@
 
   $("menuBtn").addEventListener("click", () => { document.body.classList.toggle("panel-closed"); setTimeout(() => map.updateSize(), 220); });
   if (innerWidth < 760) document.body.classList.add("panel-closed");
+  const setW = w => { w = Math.max(220, Math.min(480, w)); document.documentElement.style.setProperty("--panel-w", w + "px"); return w; };
+  if (innerWidth >= 760) setW(store.get("panelW", 280));
+  $("panelResize").addEventListener("pointerdown", e => {
+    e.preventDefault();
+    const move = ev => setW(ev.clientX);
+    const up = ev => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); store.set("panelW", setW(ev.clientX)); map.updateSize(); };
+    addEventListener("pointermove", move); addEventListener("pointerup", up);
+  });
 
   /* ---------- Xabarlar ---------- */
   let toastT;
@@ -287,7 +311,7 @@
     const text = prjInfo
       ? `"${r.name}" — ${isVec ? r.count + " ta obyekt" : "rastr"}. Koordinata tizimi fayldan olindi.`
       : `"${r.name}" faylida .prj yo'q${r.epsg ? ` (ichida ${r.epsg}, lekin u ro'yxatda yo'q)` : ""}. Namuna koordinata: ${r.sample ? r.sample.map(v => +v.toFixed(3)).join(", ") : "—"}. ${guess ? "Taxminiy tizim tanlandi, tekshiring." : "Tizimni tanlang."}`;
-    const ans = await ask({ title: isVec && sec.split ? "UZKAD qatlamini sozlash" : "Koordinata tizimi", text, guess, prjTitle: prjInfo?.title, fields, needCrs: !prjInfo });
+    const ans = await ask({ title: isVec && sec.split ? "UZKAD qatlamini sozlash" : "Koordinata tizimi", text, guess: guess || (sys === "sk42" ? `SK42:GK${gkZone(centerLon())}` : "EPSG:4326"), prjTitle: prjInfo?.title, fields, needCrs: !prjInfo });
     if (!ans) return null;
     if (ans.crs === "__prj") return { code: prjInfo.code, title: prjInfo.title, warn, field: ans.field };
     const reg = CRS.register(ans.crs);
@@ -343,7 +367,7 @@
     }
     map.addLayer(item.layer);
     sec.items.unshift(item);
-    collapsed.delete(sec.id);
+    if (collapsed.delete(sec.id)) store.set("collapsed", [...collapsed]);
     render();
     if (item.extent && isFinite(item.extent[0])) map.getView().fit(item.extent, { padding: [40, 40, 40, 40], maxZoom: 18, duration: 500 });
     const w = [...crs.warn];
@@ -407,41 +431,160 @@
       map.forEachFeatureAtPixel(e.pixel, (f, l) => { all.push({ f, l }); }, { hitTolerance: 4, layerFilter: l => ADMIN.includes(l) });
       hit = all.sort((x, y) => ADMIN.indexOf(y.l) - ADMIN.indexOf(x.l))[0] || null;
     }
-    if (!hit) { $("popupClose").onclick(); return; }
+    if (!hit) return coordPopup(e.coordinate);
     const props = hit.f.getProperties();
     const rows = Object.entries(props).filter(([k, v]) => k !== "geometry" && !k.startsWith("__") && typeof v !== "object")
       .map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+    popupLL = null;
     $("popupBody").innerHTML = `<h4>${esc(hit.l?.get("title") || "Obyekt")}</h4><table>${rows || "<tr><td>Atribut yo'q</td></tr>"}</table>`;
     $("popup").classList.add("open");
     popup.setPosition(e.coordinate);
   });
+
+  /* ---------- Koordinata tizimi va formatlari ---------- */
+  // Yuqorida tanlangan tizim (WGS-84 yoki SK-42) koordinata ko'rsatish, nuqta oynasi, "O'tish" maydoni
+  // va .prj siz yuklangan fayllar uchun boshlang'ich tanlovga ta'sir qiladi.
+  const SK42 = `+proj=longlat +ellps=krass +towgs84=${CRS.TOWGS} +no_defs`;
+  const SYS = {
+    wgs: { title: "WGS-84", fmts: { deg: "Gradus (kenglik, uzunlik)", dms: "Gradus° minut′ sekund″", utm: "UTM — N, E (metr)" } },
+    sk42: { title: "SK-42", fmts: { deg: "Gradus (kenglik, uzunlik)", dms: "Gradus° minut′ sekund″", gk: "Gauss-Kryuger — X, Y (metr)" } }
+  };
+  const PH = {
+    wgs: { deg: "41.311158, 69.279737", dms: "41°18′40″N 69°16′47″E", utm: "N 4573330, E 523412" },
+    sk42: { deg: "41.311, 69.281", dms: "41°18′40″N 69°16′52″E", gk: "X 4575222, Y 12523482" }
+  };
+  let sys = store.get("sys", "wgs"); if (!SYS[sys]) sys = "wgs";
+  let fmt = store.get("fmt_" + sys, "deg"), lastLL = null;
+  const zoneOf = lon => Math.min(60, Math.max(1, Math.floor((lon + 180) / 6) + 1)); // UTM zonasi
+  const gkZone = lon => Math.floor(lon / 6) + 1;                                       // Gauss-Kryuger zonasi
+  const utmDef = z => `+proj=utm +zone=${z} +datum=WGS84 +units=m +no_defs`;
+  const centerLon = () => ol.proj.toLonLat(map.getView().getCenter())[0];
+  // O'zbekiston zonalari: SK-42 Gauss-Kryuger 10–13, WGS-84 UTM 40N–43N. "auto" — uzunlikka qarab.
+  const ZONES = { wgs: [40, 41, 42, 43], sk42: [10, 11, 12, 13] };
+  let zsel = store.get("zone_" + sys, "auto");
+  const pickZone = (auto) => (zsel === "auto" ? auto : +zsel);
+
+  function dms(v, h) {
+    const a = Math.abs(v); let d = Math.floor(a), m = Math.floor((a - d) * 60), s = ((a - d) * 60 - m) * 60;
+    if (s >= 59.995) { s = 0; m++; } if (m >= 60) { m = 0; d++; }
+    return `${d}°${String(m).padStart(2, "0")}′${s.toFixed(2).padStart(5, "0")}″${h}`;
+  }
+  // ll — WGS-84 [uzunlik, kenglik]. Tanlangan tizimdagi barcha ko'rinishlar.
+  function fmtAll(ll) {
+    if (sys === "wgs") {
+      const [lon, lat] = ll, z = pickZone(zoneOf(lon)), [E, N] = proj4("EPSG:4326", utmDef(z), ll);
+      return {
+        deg: [`B ${lat.toFixed(6)}°`, `L ${lon.toFixed(6)}°`],
+        dms: [dms(lat, "N"), dms(lon, "E")],
+        utm: [`UTM ${z}N`, `N ${N.toFixed(2)}`, `E ${E.toFixed(2)}`],
+        copy: { deg: `${lat.toFixed(6)}, ${lon.toFixed(6)}`, dms: `${dms(lat, "N")} ${dms(lon, "E")}`, utm: `${N.toFixed(2)} ${E.toFixed(2)} (UTM ${z}N)` }
+      };
+    }
+    const [lon, lat] = proj4("EPSG:4326", SK42, ll), z = pickZone(gkZone(lon)), [Y, X] = proj4("EPSG:4326", CRS.gkDef(z, true), ll);
+    return {
+      deg: [`B ${lat.toFixed(6)}°`, `L ${lon.toFixed(6)}°`],
+      dms: [dms(lat, "N"), dms(lon, "E")],
+      gk: [`${z}-zona`, `X ${X.toFixed(2)}`, `Y ${Y.toFixed(2)}`],
+      copy: { deg: `${lat.toFixed(6)}, ${lon.toFixed(6)}`, dms: `${dms(lat, "N")} ${dms(lon, "E")}`, gk: `${X.toFixed(2)} ${Y.toFixed(2)}` }
+    };
+  }
+  function showCoords(ll) {
+    lastLL = ll;
+    $("cText").textContent = fmtAll(ll)[fmt].join("   ");
+  }
+  function applySys() {
+    $("sysSelect").value = sys;
+    document.querySelector(".crs-badge").textContent = SYS[sys].title;
+    $("portalSub").textContent = C.subtitle.replace(/WGS-84|SK-42/, SYS[sys].title);
+    const f = SYS[sys].fmts;
+    if (!f[fmt]) fmt = "deg";
+    $("coordFmt").innerHTML = Object.entries(f).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+    $("coordFmt").value = fmt;
+    const zs = $("zoneSelect");
+    if (!ZONES[sys].includes(+zsel)) zsel = "auto";
+    zs.innerHTML = `<option value="auto">Zona: avto</option>` + ZONES[sys].map(z => `<option value="${z}">Zona ${z}${sys === "wgs" ? "N" : ""}</option>`).join("");
+    zs.value = zsel;
+    zs.hidden = !(fmt === "utm" || fmt === "gk");
+    $("gotoInput").placeholder = `${SYS[sys].title}: ${PH[sys][fmt]}`;
+    if (lastLL) showCoords(lastLL);
+    if ($("popup").classList.contains("open") && popupLL) coordPopup(ol.proj.fromLonLat(popupLL));
+  }
+  $("sysSelect").addEventListener("change", e => { sys = e.target.value; store.set("sys", sys); fmt = store.get("fmt_" + sys, "deg"); zsel = store.get("zone_" + sys, "auto"); applySys(); toast(`Koordinata tizimi: ${SYS[sys].title}`); });
+  $("zoneSelect").addEventListener("change", e => { zsel = e.target.value; store.set("zone_" + sys, zsel); applySys(); });
+  $("coordFmt").addEventListener("change", e => { fmt = e.target.value; store.set("fmt_" + sys, fmt); applySys(); });
   map.on("pointermove", e => {
     if (e.dragging) return;
     map.getTargetElement().style.cursor = map.hasFeatureAtPixel(e.pixel, { hitTolerance: 4 }) ? "pointer" : "";
-    const [lon, lat] = ol.proj.toLonLat(e.coordinate);
-    $("cLat").textContent = "Kenglik " + lat.toFixed(6) + "°";
-    $("cLon").textContent = "Uzunlik " + lon.toFixed(6) + "°";
-    $("cDms").textContent = dms(lat, "N") + " " + dms(lon, "E");
+    showCoords(ol.proj.toLonLat(e.coordinate));
   });
-  function dms(v, h) {
-    const a = Math.abs(v), d = Math.floor(a), m = Math.floor((a - d) * 60), s = ((a - d) * 60 - m) * 60;
-    return `${d}°${String(m).padStart(2, "0")}′${s.toFixed(2).padStart(5, "0")}″${h}`;
+
+  // Bo'sh joy bosilganda: nuqta koordinatasi tanlangan tizimda, nusxalash tugmasi bilan
+  let popupLL = null;
+  function coordPopup(coord) {
+    const ll = ol.proj.toLonLat(coord), all = fmtAll(ll), f = SYS[sys].fmts;
+    popupLL = ll;
+    $("popupBody").innerHTML = `<h4>Nuqta koordinatasi · ${SYS[sys].title}</h4><table>${Object.keys(f).map(k =>
+      `<tr><td>${esc(f[k])}</td><td>${esc(all[k].join(", "))}<br><button class="copy" data-copy="${esc(all.copy[k])}">Nusxalash</button></td></tr>`).join("")}</table>`;
+    $("popup").classList.add("open");
+    popup.setPosition(coord);
   }
+  $("popupBody").addEventListener("click", async e => {
+    const b = e.target.closest("[data-copy]");
+    if (!b) return;
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Nusxalandi"; }
+    catch { toast("Nusxalab bo'lmadi: " + esc(b.dataset.copy), true); }
+  });
 
   /* ---------- Koordinataga o'tish ---------- */
   const mark = new ol.layer.Vector({ zIndex: 50, source: new ol.source.Vector(), style: new ol.style.Style({ image: new ol.style.Circle({ radius: 7, fill: new ol.style.Fill({ color: "#e0115f" }), stroke: new ol.style.Stroke({ color: "#fff", width: 2 }) }) }) });
   map.addLayer(mark);
+  // Kiritilgan matnni tanlangan tizimda o'qiydi va WGS-84 [uzunlik, kenglik] qaytaradi.
+  //  gradus: "41.31, 69.28" · DMS: "41°18'40"N 69°16'47"E" yoki "41 18 40 N, 69 16 47 E"
+  //  metr: WGS-84 → UTM "N E" (zona xarita markazidan yoki oldida: "42 N E"); SK-42 → "X Y" (Y oldida zona raqami bo'lsa zona undan olinadi)
+  function parseCoord(txt) {
+    const t = txt.trim().replace(/zona/gi, " ");
+    let lat, lon;
+    if (/[°′″'"]|\d\s*[NnSsEeWw]\b/.test(t)) {
+      const parts = t.replace(/([NnSsEeWw])\b/g, "$1|").split(/[|,;]/).map(x => x.trim()).filter(x => /\d/.test(x));
+      if (parts.length !== 2) return null;
+      [lat, lon] = parts.map(p => { const n = p.match(/-?\d+(\.\d+)?/g)?.map(Number) || []; const v = (n[0] || 0) + (n[1] || 0) / 60 + (n[2] || 0) / 3600; return /[SsWw]/.test(p) ? -v : v; });
+    } else {
+      const n = t.replace(/\b[XYNE]\b|(?<=\s|^)[XYNE](?=\d)/gi, " ").split(/[\s,;]+/).filter(Boolean).map(Number);
+      if (n.some(isNaN) || n.length < 2 || n.length > 3) return null;
+      let zone = n.length === 3 ? n[0] : null; const [a, b] = n.slice(-2);
+      if (Math.abs(a) > 1000 && Math.abs(b) > 1000) {
+        if (sys === "wgs") {
+          const N = Math.max(a, b), E = Math.min(a, b);
+          zone = zone || pickZone(zoneOf(centerLon()));
+          return proj4(utmDef(zone), "EPSG:4326", [E, N]);
+        }
+        // SK-42 Gauss-Kryuger: X — shimol (4–5 mln), Y — sharq (zona raqami bilan yoki 500000 atrofida)
+        let X = a, Y = b;
+        if (X < 2e6 && Y > 2e6 && Y < 6e6) [X, Y] = [Y, X];
+        if (Y >= 1e6 && Y < 6e6 && X >= 1e7) [X, Y] = [Y, X];
+        if (Y >= 1e7) { zone = Math.floor(Y / 1e6); return proj4(CRS.gkDef(zone, true), "EPSG:4326", [Y, X]); }
+        zone = zone || pickZone(gkZone(proj4("EPSG:4326", SK42, [centerLon(), 41])[0]));
+        return proj4(CRS.gkDef(zone, false), "EPSG:4326", [Y, X]);
+      }
+      if (zone !== null) return null;
+      [lat, lon] = [a, b];
+      if (lat > 50 && lon < 50) [lat, lon] = [lon, lat];
+    }
+    if (!isFinite(lat) || !isFinite(lon)) return null;
+    return sys === "wgs" ? [lon, lat] : proj4(SK42, "EPSG:4326", [lon, lat]);
+  }
   $("goto").addEventListener("submit", e => {
     e.preventDefault();
-    const n = $("gotoInput").value.replace(/,/g, " ").trim().split(/\s+/).map(Number);
-    if (n.length !== 2 || n.some(isNaN)) return toast("Format: kenglik, uzunlik — masalan 41.3111, 69.2797", true);
-    let [lat, lon] = n;
-    if (lat > 50 && lon < 50) [lat, lon] = [lon, lat];
-    const p = ol.proj.fromLonLat([lon, lat]);
+    const r = parseCoord($("gotoInput").value);
+    if (!r || !isFinite(r[0]) || !isFinite(r[1]) || Math.abs(r[1]) > 90 || Math.abs(r[0]) > 180)
+      return toast(`Koordinata o'qilmadi (${SYS[sys].title}). Misol: ${PH[sys][fmt]}`, true);
+    const p = ol.proj.fromLonLat(r);
     mark.getSource().clear();
     mark.getSource().addFeature(new ol.Feature(new ol.geom.Point(p)));
     map.getView().animate({ center: p, zoom: 16, duration: 500 });
+    coordPopup(p);
   });
+  applySys();
 
   render();
   window.geoportal = { map, sections }; // konsoldan tekshirish uchun
