@@ -178,7 +178,7 @@
     circle: "Markazni bosing, so'ng radius nuqtasini bosing.",
     free: "Sichqoncha tugmasini bosib turib chizing.",
     text: "Matn qo'yiladigan joyni bosing.",
-    select: "Obyektni bosing; Shift bilan yana qo'shing yoki Ctrl bilan sudrab to'rtburchak ichidagilarni tanlang. O'chirish: Delete yoki yuqoridagi tugma.",
+    select: "Obyektni bosing; Shift bilan yana qo'shing yoki Ctrl bilan sudrab to'rtburchak ichidagilarni tanlang. O'chirish: Delete yoki pastdagi paneldagi tugma.",
     vertex: "Tugunni suring. Chiziq ustini bosib suring — yangi tugun. Alt + bosish — tugunni o'chirish.",
     move: "Obyektni bosib, kerakli joyga suring.",
     copy: "Obyektni bosib suring — nusxasi o'sha joyda qoladi.",
@@ -204,13 +204,13 @@
     if (n) {
       const types = new Set([...selected].map(f => f.getGeometry().getType())), poly = types.has("Polygon"), lin = poly || types.has("LineString");
       const B = (a, t, ttl) => `<button type="button" data-sc="${a}" title="${ttl}">${t}</button>`;
-      chip.innerHTML = `<b>${n} ta tanlandi</b>`
+      chip.innerHTML = `<b title="Tanlangan obyektlar">${n} ta tanlandi</b>`
         + (G.polyExport && poly ? B("shp", ".shp", "Tanlangan poligon(lar)ni Shapefile (.shp, zip) qilib yuklab olish") : "")
         + (G.objTools && lin ? B("cat", "Katalog", "Burilish nuqtalari katalogi: X, Y, tomon uzunligi, direksion burchak (Excel yoki PDF)") : "")
         + (G.objTools ? B("buf", "Bufer", "Tanlangan obyekt atrofida belgilangan masofada bufer zona (poligon) yasash") : "")
         + (G.objTools ? B("attr", "Atribut", "Nomi, kadastr raqami, izoh") : "")
         + (G.objTools && types.size && !(types.size === 1 && types.has("Point")) ? B("style", "Rang", "Chegara va zalivka rangini alohida o'zgartirish") : "")
-        + `<button type="button" data-sc="del" class="sc-del">O'chirish</button><button type="button" data-sc="none">Bekor</button>`;
+        + `<i class="sc-sep"></i><button type="button" data-sc="del" class="sc-del">O'chirish</button><button type="button" data-sc="none" title="Tanlovni bekor qilish" aria-label="Tanlovni bekor qilish">✕</button>`;
     }
   }
   chip.addEventListener("click", e => {
