@@ -415,9 +415,12 @@ body.attr-open #drawHint{bottom:calc(var(--attr-h) + 50px)}
 .ob-box .modal-actions{margin-top:14px}
 #selChip button{border:0;border-radius:7px;font:600 12.5px "Red Hat Text",system-ui,sans-serif;padding:5px 10px;cursor:pointer;background:rgba(255,255,255,.16);color:#fff}
 #selChip .sc-del{background:var(--accent)}
-.pl-del{display:flex;align-items:center;gap:4px;border:0;border-radius:7px;background:#c8102e;color:#fff;font:600 12px "Red Hat Text",system-ui,sans-serif;padding:4px 8px;cursor:pointer}
+.pl-acts{display:flex;align-items:center;gap:4px;margin-left:auto}
+.pl-ic{display:flex;align-items:center;gap:3px;height:26px;min-width:26px;justify-content:center;border:1px solid var(--line);border-radius:7px;background:transparent;color:inherit;font:700 12px "Red Hat Text",system-ui,sans-serif;padding:0 6px;cursor:pointer}
+.pl-ic:hover{border-color:var(--accent)}
+.pl-del{border:0;background:#c8102e;color:#fff}
 .pl-del:hover{background:#a00d24}
-body:not(.can-draw) .pl-del{display:none}
+body:not(.can-draw) .pl-del,body:not(.can-draw) .pl-col{display:none}
 /* Xarita asboblari — ixcham */
 #maptools{top:8px;left:8px;padding:2px;gap:0;border-radius:8px}
 #maptools button{height:26px;padding:0 7px;gap:4px;font-size:11.5px;border-radius:6px}
