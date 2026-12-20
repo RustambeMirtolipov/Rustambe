@@ -58,7 +58,9 @@
   G.polyHook = f => {
     const n = nextNum();
     f.set("№", n, true);
-    f.set("__color", isInner(f) ? INNER : pickColor(n), true);
+    const inner = isInner(f);
+    f.set("__color", inner ? INNER : pickColor(n), true);
+    if (inner) f.set("__ic", 1, true);
     lookup(f);
   };
 
@@ -78,6 +80,8 @@
     for (const f of polys()) {
       if (!f.get("№")) { f.set("№", n, true); if (!f.get("__color")) f.set("__color", isInner(f) ? INNER : pickColor(n), true); D.relabel(f); n++; changed = true; }
       if (!f.get("Viloyat") && !pending.has(f)) lookup(f);
+      // Bino: boshqa poligon ichidagi poligon — bir marta avtomatik qizg'ish (keyin rangini qo'lda o'zgartirsa, saqlanadi)
+      if (!f.get("__ic") && isInner(f)) { f.set("__color", INNER, true); f.unset("__stroke", true); f.unset("__fill", true); f.set("__ic", 1, true); changed = true; }
       // Avval kirillcha saqlangan tuman nomlari lotinga
       for (const k of ["Viloyat", "Tuman", "MFY"]) { const v = f.get(k), l = G.lat?.(v); if (v && l !== v) { f.set(k, l, true); changed = true; } }
     }
@@ -214,7 +218,7 @@
     if (a === "x") return closePop();
     if (a === "rand") recolor(popFs, randColor);
     if (a === "pal") recolor(popFs, f => PALETTE[((f.get("№") || 1) - 1) % PALETTE.length]);
-    if (a === "inner") { const fs = popFs.filter(isInner); if (!fs.length) return G.toast("Boshqa poligon ichida joylashgan poligon topilmadi."); recolor(fs, () => INNER); }
+    if (a === "inner") { const fs = popFs.filter(isInner); if (!fs.length) return G.toast("Boshqa poligon ichida joylashgan poligon topilmadi."); recolor(fs, () => INNER); fs.forEach(f => f.set("__ic", 1, true)); }
     if (a === "one") recolor(popFs, () => pop.querySelector("[data-pp=col]").value);
   });
   pop.addEventListener("input", e => {
