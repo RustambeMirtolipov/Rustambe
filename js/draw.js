@@ -630,15 +630,26 @@
   }
 
   addEventListener("keydown", e => {
-    if (/input|textarea|select/i.test(e.target.tagName)) return;
+    const tg = e.target;
+    if (/textarea|select/i.test(tg.tagName) || (/input/i.test(tg.tagName) && !/checkbox|radio/.test(tg.type))) return;
     if (!document.body.classList.contains("can-draw")) return; // chizish huquqi yo'q
     const d = inter.find(i => i instanceof ol.interaction.Draw);
     if (e.key === "Escape") { if (d && d.getActive()) d.abortDrawing(); stop(); }
     else if (e.key === "Enter" && d) d.finishDrawing();
     else if (e.key === "Backspace" && d) { e.preventDefault(); d.removeLastPoint(); }
+    else if (e.key === "Delete" && !selected.size) G.polyDeleteChecked?.();
     else if ((e.key === "Delete") && selected.size) { selected.forEach(f => src.hasFeature(f) && src.removeFeature(f)); selected.clear(); save(); selChanged(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+  });
+
+  // Asbob tanlanmagan holda chizmani bosish — uni tanlaydi (Delete bilan o'chirish uchun)
+  map.on("singleclick", e => {
+    if (G.busy || !document.body.classList.contains("can-draw")) return;
+    const f = featAt(e.pixel);
+    if (!e.originalEvent.shiftKey) selected.clear();
+    if (f) selected.add(f);
+    layer.changed(); selChanged();
   });
 
   updateBtns();
