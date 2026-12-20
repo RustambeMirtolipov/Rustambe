@@ -253,12 +253,43 @@
       if (!empty(srv)) G.toast("Chizmalar va poligonlar serverdan (boshqa qurilmadagi holat) yangilandi");
     } finally { pulling = false; }
   }
+  // Tahrirlovchi va adminlarning chizmalari — boshqa ruxsatli foydalanuvchilarda faqat ko'rish uchun
+  let hasAuthor = true;
+  async function loadOthers() {
+    if (!sb || !user || !canView() || !migrated || !G.draw) return;
+    let q = await sb.from("workspace").select("user_id,drawings,author,updated_at").neq("user_id", user.id);
+    if (q.error && /author/i.test(q.error.message)) { hasAuthor = false; q = await sb.from("workspace").select("user_id,drawings,updated_at").neq("user_id", user.id); }
+    if (q.error) return console.error(q.error);
+    const sec = G.sections.find(x => x.id === "imp");
+    if (!sec) return;
+    for (const it of sec.items.filter(i => i.rec?.ws)) G.map.removeLayer(it.layer);
+    sec.items = sec.items.filter(i => !i.rec?.ws);
+    for (const row of Array.isArray(q.data) ? q.data : []) {
+      const feats = G.draw.fmt.readFeatures(row.drawings || { type: "FeatureCollection", features: [] });
+      if (!feats.length) continue;
+      feats.forEach(G.draw.relabel);
+      const source = new ol.source.Vector({ features: feats });
+      const layer = new ol.layer.Vector({ source, style: G.draw.layer.getStyle(), zIndex: 44 });
+      const who = row.author || "foydalanuvchi";
+      layer.set("title", "Chizmalar — " + who);
+      G.map.addLayer(layer);
+      const polys = feats.filter(f => f.getGeometry().getType() === "Polygon").length;
+      sec.items.push({ id: "ws_" + row.user_id, title: `Chizmalar — ${who}`, layer, color: "#e0115f", extent: source.getExtent(),
+        meta: `${feats.length} obyekt (${polys} poligon) · faqat ko'rish · ${new Date(row.updated_at).toLocaleString("uz")}`,
+        rec: { ws: true, remote: true, author: who, kind: "vector" } });
+    }
+    G.render();
+  }
+
   async function pushDrawings(first) {
     // Birinchi tortib olishdan oldin yozilmaydi — yangi qurilmadagi bo'sh holat serverdagini o'chirib yubormasin
     if (!sb || !user || !canView() || !migrated || !G.draw || (synced === null && !first)) return;
     const s = G.draw.snapshot();
     if (s === synced) return;
-    const { data, error } = await sb.from("workspace").upsert({ user_id: user.id, drawings: JSON.parse(s), updated_at: new Date().toISOString() }).select("updated_at").single();
+    const row = { user_id: user.id, drawings: JSON.parse(s), updated_at: new Date().toISOString() };
+    if (hasAuthor) row.author = name();
+    let { data, error } = await sb.from("workspace").upsert(row).select("updated_at").single();
+    if (error && /author/i.test(error.message)) { hasAuthor = false; delete row.author; ({ data, error } = await sb.from("workspace").upsert(row).select("updated_at").single()); }
     if (error) { noMig(error) || G.toast("Chizmalar serverga yozilmadi: " + esc(error.message), true); return; }
     synced = s; wsTime = data.updated_at;
   }
@@ -267,7 +298,7 @@
     clearTimeout(pushT); pushT = setTimeout(pushDrawings, 1200);
   });
   // Boshqa qurilmada o'zgargan bo'lsa — oynaga qaytganda yangilanadi
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && user) { clearTimeout(pushT); pushDrawings().finally(pullDrawings); } });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && user) { clearTimeout(pushT); pushDrawings().finally(pullDrawings); loadOthers(); } });
 
   /* ---------- Holat ---------- */
   async function onSession(session) {
@@ -284,7 +315,7 @@
     if (user && role() === "pending") G.toast("Hisobingiz administrator tasdiqlashini kutmoqda. Ruxsat berilgach, umumiy qatlamlar ko'rinadi.", true);
     if (!user) { synced = wsTime = null; }
     loadRemote();
-    pullDrawings();
+    pullDrawings().then(loadOthers);
   }
 
   window.GPAuth = { canEdit, canView, share, remove, autoSync, name, role };
