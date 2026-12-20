@@ -236,6 +236,80 @@
     apply(); D.save(); G.toast("Rang saqlandi");
   }
 
-  G.objTools = { cat, buf, attr, style, catalog };
+  /* ---------- Koordinatalar ro'yxatidan obyekt yasash ---------- */
+  // Har qator: [nomer] X Y [H] — X shimol, Y sharq (yoki kenglik uzunlik gradusda)
+  function parseXY(text) {
+    const rows = [];
+    for (const line of String(text).split(/\r?\n/)) {
+      let tk = line.trim().split(/[\s;]+/).filter(Boolean);
+      if (tk.length < 2 && line.includes(",")) tk = line.trim().split(/\s*,\s*/);
+      const nums = tk.map(t => Number(t.replace(",", "."))), ok = nums.filter(isFinite);
+      if (ok.length < 2) continue;
+      let name = "", a, b;
+      if (!isFinite(nums[0]) && ok.length >= 2) { name = tk[0]; [a, b] = ok; }
+      else if (ok.length >= 3 && Number.isInteger(ok[0]) && Math.abs(ok[0]) < 1e5 && Math.abs(ok[1]) > 30) { name = String(ok[0]); [a, b] = ok.slice(1); }
+      else [a, b] = ok;
+      rows.push({ name, x: a, y: b });
+    }
+    return rows;
+  }
+  function resolveXY(rows, manual) {
+    if (!rows.length) return null;
+    const r0 = rows[Math.floor(rows.length / 2)];
+    let swap = false, code = manual, title = manual && CRS.LIST.find(c => c.code === manual)?.title;
+    if (!code) {
+      const det = CRS.detect(r0.y, r0.x); // detect(sharq, shimol)
+      if (!det) return { err: "Tizimni aniqlab bo'lmadi — qo'lda tanlang." };
+      swap = !!det.swap;
+      if (det.code) { code = det.code; title = CRS.LIST.find(c => c.code === code)?.title || code; }
+      else {
+        const pts = rows.map(r => swap ? [r.x, r.y] : [r.y, r.x]);
+        const z = G.autoZone({ kind: "vector", name: "", geojson: { features: pts.map(c => ({ geometry: { coordinates: c } })) } });
+        if (!z) return { err: "Zona aniqlanmadi (nuqtalar O'zbekistondan tashqarida?) — tizimni qo'lda tanlang." };
+        code = z.code; title = z.title + ` (avtomatik${z.alt ? `; boshqa mumkin: ${z.alt} — kerak bo'lsa qo'lda tanlang` : ""})`;
+      }
+    }
+    const t = proj4(code, "EPSG:4326");
+    const ll = rows.map(r => t.forward(swap ? [r.x, r.y] : [r.y, r.x]));
+    return { code, title, swap, ll };
+  }
+  async function xyInput() {
+    if (!canDraw()) return G.toast("Obyekt yasash Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
+    const opts = `<option value="">Avtomatik aniqlash</option>` + CRS.LIST.map(c => `<option value="${esc(c.code)}">${esc(c.title)}</option>`).join("");
+    const p = modal("Koordinatalardan yasash", `<p>Har qatorga bitta nuqta: <b>[nomer] X Y</b> (X — shimol, Y — sharq) yoki kenglik, uzunlik. Excel yoki katalogdan nusxa olib qo'yish mumkin.</p>
+      <textarea id="obXY" class="ob-in ob-mono" rows="8" placeholder="1  4541088.21  685029.79&#10;2  4541090.33  685113.90&#10;3  4541201.35  685111.10"></textarea>
+      <div class="ob-grid"><label>Turi<select id="obXYt" class="ob-in"><option value="Polygon">Poligon</option><option value="LineString">Chiziq</option><option value="Point">Nuqtalar</option></select></label>
+      <label>Koordinata tizimi<select id="obXYs" class="ob-in">${opts}</select></label></div>
+      <p class="ob-note" id="obXYi">Koordinatalarni kiriting.</p>`, [["cancel", "Yopish", "ghost"], ["ok", "Yasash"]]);
+    const m = modal.cur, q = id => m.querySelector("#" + id);
+    const info = () => {
+      const rows = parseXY(q("obXY").value), r = resolveXY(rows, q("obXYs").value);
+      q("obXYi").textContent = !rows.length ? "Koordinatalarni kiriting." : r?.err ? `${rows.length} nuqta · ${r.err}` : `${rows.length} nuqta · ${r.title}${r.swap ? " · X va Y o'rni almashtirildi" : ""}`;
+    };
+    m.addEventListener("input", info); m.addEventListener("change", info);
+    const r = await p;
+    if (!r) return;
+    const rows = parseXY(r.box.querySelector("#obXY").value), type = r.box.querySelector("#obXYt").value, res = resolveXY(rows, r.box.querySelector("#obXYs").value);
+    if (!rows.length) return G.toast("Koordinata topilmadi.", true);
+    if (res?.err) return G.toast(res.err, true);
+    let c = res.ll.map(l => ol.proj.fromLonLat(l));
+    const out = [];
+    if (type === "Point") c.forEach((p, i) => { const f = new ol.Feature(new ol.geom.Point(p)); f.set("Turi", "Nuqta", true); if (rows[i].name) f.set("Nomi", rows[i].name, true); out.push(f); });
+    else {
+      if (c.length > 2 && c[0][0] === c.at(-1)[0] && c[0][1] === c.at(-1)[1]) c = c.slice(0, -1);
+      if (type === "Polygon" && c.length < 3) return G.toast("Poligon uchun kamida 3 nuqta kerak.", true);
+      if (c.length < 2) return G.toast("Kamida 2 nuqta kerak.", true);
+      const f = new ol.Feature(type === "Polygon" ? new ol.geom.Polygon([c.concat([c[0]])]) : new ol.geom.LineString(c));
+      f.set("Turi", type === "Polygon" ? "Poligon (koordinata)" : "Chiziq (koordinata)", true);
+      out.push(f);
+    }
+    out.forEach(f => { D.relabel(f); D.src.addFeature(f); });
+    D.save();
+    const ext = ol.extent.createEmpty(); out.forEach(f => ol.extent.extend(ext, f.getGeometry().getExtent()));
+    G.map.getView().fit(ext, { padding: [80, 80, 80, 80], maxZoom: 18, duration: 400 });
+    G.toast(`${type === "Point" ? out.length + " ta nuqta" : type === "Polygon" ? "Poligon" : "Chiziq"} yasaldi · ${esc(res.title)}. Qaytarish: Ctrl+Z`);
+  }
+
+  G.objTools = { cat, buf, attr, style, catalog, xyInput, parseXY };
   D.selChanged?.();
 }

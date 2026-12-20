@@ -180,7 +180,8 @@
   function itemRow(sec, it, child) {
     const vis = it.layer.getVisible();
     const type = sec.radio ? "radio" : "checkbox";
-    const sw = it.color ? `<i class="swatch" style="border-color:${it.color};background:${it.color}33"></i>` : "";
+    const vs = it.rec?.kind === "vector" && !it.children ? it.rec.style || {} : null;
+    const sw = it.color ? `<i class="swatch" style="border-color:${vs?.stroke || it.color};background:${rgba(vs?.fill || it.color, Math.max(0.15, vs?.op ?? 0.2))}"></i>` : "";
     const kidKey = "kids:" + it.id;
     const A = window.GPAuth, ws = !!it.rec?.ws, onSrv = !ws && !!(it.rec?.remote || it.rec?.srv), priv = !!it.rec?.priv;
     const isPub = onSrv && !priv;
@@ -199,6 +200,12 @@
         <label>Qalinlik <input type="range" min="0.5" max="8" step="0.5" value="${admSt[it.adm].width}" data-act="awidth" aria-label="Chiziq qalinligi"><output>${admSt[it.adm].width}</output></label>
         <label class="h-chk"><input type="checkbox" ${admSt[it.adm].dash ? "checked" : ""} data-act="adash"> Uzuq chiziq</label>
         <button type="button" class="linkbtn" data-act="areset">Asl holi</button></div>` : ""}
+      ${vs && !it.rec.ws ? `<div class="stylerow vstyle">
+        <label>Chegara <input type="color" value="${(vs.stroke || it.color).slice(0, 7)}" data-act="vs" data-k="stroke" aria-label="Chegara rangi"></label>
+        <label>Qalinlik <input type="range" min="0.5" max="8" step="0.5" value="${vs.width || 2}" data-act="vs" data-k="width" aria-label="Chegara qalinligi"><output>${vs.width || 2}</output></label>
+        <label>Zalivka <input type="color" value="${(vs.fill || it.color).slice(0, 7)}" data-act="vs" data-k="fill" aria-label="Zalivka rangi"></label>
+        <label>Zichlik <input type="range" min="0" max="1" step="0.05" value="${vs.op ?? 0.18}" data-act="vs" data-k="op" aria-label="Zalivka zichligi"><output>${Math.round((vs.op ?? 0.18) * 100)}%</output></label>
+        <button type="button" class="linkbtn" data-act="vsreset">Asl holi</button></div>` : ""}
       ${it.re ? `<div class="stylerow"><span>Tizim</span><button type="button" class="dd-btn light sm" data-act="recrs" title="Koordinata tizimini o'zgartirish">${esc(it.re.title)}</button></div>` : ""}
       <div class="opacity">Shaffoflik <input type="range" min="0" max="1" step="0.05" value="${it.layer.getOpacity()}" data-act="op" aria-label="Shaffoflik"></div></div>` : "";
     return `<div class="item" data-sec="${sec.id}" data-id="${it.id}">
@@ -254,6 +261,7 @@
     if (act === "kids") return toggleKey("kids:" + it.id);
     if (act === "table") return window.GPTable?.open(it);
     if (act === "areset") return setAdm(it, { ...ADM_DEF[it.adm] }, true);
+    if (act === "vsreset") { delete it.rec.style; it.layer.setStyle(vecStyle(it.color)); saveRec(it.rec); return render(); }
     if (act === "opts") { opened.has(it.id) ? opened.delete(it.id) : opened.add(it.id); return render(); }
     if (act === "zoom" && it.extent) map.getView().fit(it.extent, { padding: [40, 40, 40, 40], maxZoom: 19, duration: 400 });
     if (act === "recrs") {
@@ -320,6 +328,7 @@
       }
     }
   });
+  let vsT = null;
   // Chegara uslubini o'zgartirish
   function setAdm(it, patch, rerender) {
     Object.assign(admSt[it.adm], patch);
@@ -330,6 +339,15 @@
   }
   tree.addEventListener("input", e => {
     const a = e.target.dataset.act;
+    if (a === "vs") {
+      const row = e.target.closest(".item"), { it } = findItem(row.dataset.sec, +row.dataset.id || row.dataset.id), k = e.target.dataset.k;
+      const st = it.rec.style = { ...(it.rec.style || {}), [k]: e.target.type === "range" ? +e.target.value : e.target.value };
+      it.layer.setStyle(vecStyle(it.color, st));
+      const o = e.target.nextElementSibling; if (o?.tagName === "OUTPUT") o.textContent = k === "op" ? Math.round(st.op * 100) + "%" : st.width;
+      row.querySelector(".swatch").style.cssText = `border-color:${st.stroke || it.color};background:${rgba(st.fill || it.color, Math.max(0.15, st.op ?? 0.2))}`;
+      clearTimeout(vsT); vsT = setTimeout(() => saveRec(it.rec), 400);
+      return;
+    }
     if (a === "acolor" || a === "awidth") {
       const row = e.target.closest(".item"), { it } = findItem(row.dataset.sec, row.dataset.id);
       if (a === "acolor") { setAdm(it, { color: e.target.value }); row.querySelector(".swatch").style.cssText = `border-color:${it.color};background:${it.color}33`; }
@@ -529,10 +547,13 @@
     return new ol.style.Text({ text: String(t), font: f.get("__text") ? "12px system-ui,sans-serif" : "600 11px system-ui,sans-serif", offsetY: f.get("__text") ? 0 : -12,
       fill: new ol.style.Fill({ color: "#111" }), stroke: new ol.style.Stroke({ color: "#fff", width: 3 }), overflow: true });
   };
-  function vecStyle(color) {
-    const stroke = new ol.style.Stroke({ color, width: 2 });
-    const fill = new ol.style.Fill({ color: color + "2e" });
-    const base = new ol.style.Style({ stroke, fill, image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color }), stroke: new ol.style.Stroke({ color: "#fff", width: 1.5 }) }) });
+  const rgba = (hex, a) => { const n = parseInt(String(hex).slice(1, 7), 16) || 0; return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
+  // st: { stroke, fill, op (0–1), width } — qatlam ⚙ ichida o'zgartiriladi
+  function vecStyle(color, st = {}) {
+    const sc = st.stroke || color;
+    const stroke = new ol.style.Stroke({ color: sc, width: st.width || 2 });
+    const fill = new ol.style.Fill({ color: rgba(st.fill || color, st.op ?? 0.18) });
+    const base = new ol.style.Style({ stroke, fill, image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: sc }), stroke: new ol.style.Stroke({ color: "#fff", width: 1.5 }) }) });
     const txt = new ol.style.Style({ stroke, fill });
     return (f, res) => {
       const t = labelTxt(f, res);
@@ -622,7 +643,7 @@
         children.forEach(c => ol.extent.extend(ext, c.extent));
         item = { id: ++uid, title: rec.name, layer: group, color: rec.color, children, extent: ext, meta: `${head} · ${feats.length} obyekt · ${rec.field} bo'yicha ${children.length} qatlam` };
       } else {
-        const layer = new ol.layer.Vector({ source: new ol.source.Vector({ features: feats }), style: vecStyle(rec.color), zIndex: sec.id === "uzkad" ? 25 : 20 });
+        const layer = new ol.layer.Vector({ source: new ol.source.Vector({ features: feats }), style: vecStyle(rec.color, rec.style), zIndex: sec.id === "uzkad" ? 25 : 20 });
         layer.set("title", rec.name);
         item = { id: ++uid, title: rec.name, layer, color: rec.color, extent: layer.getSource().getExtent(), meta: `${head} · ${feats.length} ${rec.points ? "nuqta" : "obyekt"}` };
       }
@@ -1105,5 +1126,5 @@
     });
   });
 
-  window.geoportal = { lat, map, sections, toast, dialog, esc, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
+  window.geoportal = { autoZone, lat, map, sections, toast, dialog, esc, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
 }

@@ -117,6 +117,7 @@
     { id: "free", t: "Erkin chizish", i: ICON('<path d="M3 17c3-6 5 2 8-3s4-8 7-6 1 7 3 7"/>') },
     { id: "dim", t: "O'lcham chizig'i (Dimension): boshi, oxiri, chiziq joyi", i: ICON('<path d="M4 8v10M20 8v10M4 13h16"/><path d="m3 14 2-2M19 14l2-2"/><path d="M9 7h6" stroke-width="1.4"/>') },
     { id: "text", t: "Matn", i: ICON('<path d="M5 6h14M12 6v13M9 19h6"/>') },
+    { id: "xy", t: "Koordinatalardan yasash (X, Y ro'yxatini yopishtirish)", i: '<svg viewBox="0 0 24 24" width="20" height="20"><text x="12" y="16" text-anchor="middle" font-size="10.5" font-weight="700" font-family="system-ui,sans-serif" fill="currentColor">XY</text><rect x="2.5" y="4" width="19" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>', cmd: true },
     { g: "Tahrirlash" },
     { id: "select", t: "Tanlash (Shift — bir nechta)", i: ICON('<path d="m5 3 14 8-6 2-2 7Z"/>') },
     { id: "vertex", t: "Tugunlarni tahrirlash", i: ICON('<path d="M4 18 10 6l10 8"/><rect x="8" y="4" width="4" height="4" fill="currentColor"/><rect x="2" y="16" width="4" height="4"/><rect x="18" y="12" width="4" height="4"/>') },
@@ -580,6 +581,7 @@
   }
   function cmd(id) {
     if (id === "undo") return undo();
+    if (id === "xy") return G.objTools?.xyInput();
     if (id === "redo") return redo();
     if (id === "labels") { labelOn.v = !labelOn.v; layer.changed(); return updateBtns(); }
     if (id === "export") {
