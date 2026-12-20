@@ -14,7 +14,14 @@
 
   /* ---------- Sarlavhadagi tugma ---------- */
   const btn = $("authBtn");
+  // Chizish va tahrirlash faqat Tahrirlovchi va Administratorga (server ulanmagan bo'lsa — hammaga)
+  function paintDraw() {
+    const on = !sb && !(cfg.url && cfg.key) ? true : canEdit();
+    document.body.classList.toggle("can-draw", on);
+    if (!on) G.draw?.stop?.();
+  }
   function paintBtn() {
+    paintDraw();
     btn.hidden = false;
     btn.classList.toggle("in", !!user);
     $("authVal").textContent = user ? name() : "Kirish";
@@ -283,7 +290,7 @@
 
   async function pushDrawings(first) {
     // Birinchi tortib olishdan oldin yozilmaydi — yangi qurilmadagi bo'sh holat serverdagini o'chirib yubormasin
-    if (!sb || !user || !canView() || !migrated || !G.draw || (synced === null && !first)) return;
+    if (!sb || !user || !canEdit() || !migrated || !G.draw || (synced === null && !first)) return;
     const s = G.draw.snapshot();
     if (s === synced) return;
     const row = { user_id: user.id, drawings: JSON.parse(s), updated_at: new Date().toISOString() };
@@ -320,6 +327,7 @@
 
   window.GPAuth = { canEdit, canView, share, remove, autoSync, name, role };
 
+  paintDraw();
   if (cfg.url && cfg.key) {
     G.loadScript(SDK).then(() => {
       sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, detectSessionInUrl: true } });

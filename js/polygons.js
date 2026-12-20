@@ -142,6 +142,7 @@
     if (a === "open") { const n = +item.dataset.n; open.has(n) ? open.delete(n) : open.add(n); store.set("polyOpen", [...open]); return render(); }
     if (a === "pts") { const n = +t.dataset.n; openPts.has(n) ? openPts.delete(n) : openPts.add(n); return render(); }
     if (a === "zoom" && f) return map.getView().fit(f.getGeometry().getExtent(), { padding: [60, 60, 60, 60], maxZoom: 19, duration: 400 });
+    if (a === "del" && f && !document.body.classList.contains("can-draw")) return G.toast("Poligonni o'chirish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
     if (a === "del" && f) { G.dialog({ title: "Poligonni o'chirish", text: `№${f.get("№")} poligon o'chirilsinmi?`, ok: "O'chirish", danger: true }).then(yes => { if (yes) { src.removeFeature(f); D.save(); } }); return; }
     if (a === "kml" || a === "shp" || a === "xlsx") return exportSel(a);
   });
