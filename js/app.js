@@ -168,16 +168,16 @@
     const type = sec.radio ? "radio" : "checkbox";
     const sw = it.color ? `<i class="swatch" style="border-color:${it.color};background:${it.color}33"></i>` : "";
     const kidKey = "kids:" + it.id;
-    const A = window.GPAuth, onSrv = !!(it.rec?.remote || it.rec?.srv), priv = !!it.rec?.priv;
+    const A = window.GPAuth, ws = !!it.rec?.ws, onSrv = !ws && !!(it.rec?.remote || it.rec?.srv), priv = !!it.rec?.priv;
     const isPub = onSrv && !priv;
-    const share = A?.canEdit() && sec.upload && !child && it.rec && (!it.rec.remote || priv)
+    const share = !ws && A?.canEdit() && sec.upload && !child && it.rec && (!it.rec.remote || priv)
       ? `<button data-act="share" class="${isPub ? "on" : ""}" title="${isPub ? "Umumiy (hamma ruxsatli foydalanuvchi ko'radi)" : "Umumiyga chiqarish — ruxsatli foydalanuvchilar ko'radi"}" aria-label="Umumiyga chiqarish">${icon.cloud}</button>` : "";
     const cloud = onSrv ? `<i class="cloud-mark${priv ? " priv" : ""}" title="${priv ? "Shaxsiy: serverda, faqat sizning qurilmalaringizda" : "Umumiy qatlam (serverda)" + (it.rec.author ? " · " + esc(it.rec.author) : "")}">${priv ? "⟳" : "☁"}</i>` : "";
     const kids = it.children ? `<button data-act="kids" title="Ichki qatlamlar" aria-label="Ichki qatlamlarni yoyish" aria-expanded="${!collapsed.has(kidKey)}" class="${collapsed.has(kidKey) ? "" : "on"}">${icon.caret}</button>` : "";
     const tools = sec.radio ? "" : `<div class="i-tools">${kids}${share}
         ${it.extent ? `<button data-act="zoom" title="Qatlamga yaqinlashish" aria-label="Yaqinlashish">${icon.zoom}</button>` : ""}
         ${!child ? `<button data-act="opts" title="Shaffoflik va ma'lumot" aria-label="Sozlamalar" class="${opened.has(it.id) ? "on" : ""}">${icon.gear}</button>` : ""}
-        ${sec.upload && !child && (!it.rec?.remote || A?.canEdit() || priv) ? `<button data-act="del" title="O'chirish" aria-label="O'chirish">${icon.del}</button>` : ""}</div>`;
+        ${sec.upload && !child && !ws && (!it.rec?.remote || A?.canEdit() || priv) ? `<button data-act="del" title="O'chirish" aria-label="O'chirish">${icon.del}</button>` : ""}</div>`;
     const more = !sec.radio && !child && opened.has(it.id) ? `<div class="opts">${it.meta ? `<div class="meta">${esc(it.meta)}</div>` : ""}
       ${it.adm ? `<div class="stylerow">
         <label>Rang <input type="color" value="${admSt[it.adm].color}" data-act="acolor" aria-label="Chiziq rangi"></label>

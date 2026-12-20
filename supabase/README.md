@@ -34,6 +34,9 @@ Saytda o'ng yuqoridagi **Kirish → Ro'yxatdan o'tish**. **Eng birinchi ro'yxatd
 - boshqa kompyuter, planshet yoki telefonda shu email bilan kirganda hammasi ko'rinadi;
 - shaxsiy ma'lumotni faqat egasi ko'radi; ☁ (umumiyga chiqarish) — tahrirlovchi va admin.
 
+## 3-qadam: chizmalarni boshqalarga ko'rsatish
+`supabase/003_shared_drawings.sql` ni xuddi shunday ishga tushiring. Tahrirlovchi va Administrator chizgan obyekt/poligonlar ruxsatli barcha foydalanuvchilarda "Import" guruhida **"Chizmalar — muallif"** qatlami bo'lib (faqat ko'rish) chiqadi. Ko'ruvchining chizmalari shaxsiy qoladi.
+
 ## Rollar
 | Rol | Huquqi |
 |---|---|
