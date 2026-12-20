@@ -122,6 +122,11 @@
     const swaps = [];
     map.getAllLayers().forEach(l => {
       const s = l.getSource?.();
+      if (l instanceof ol.layer.Tile && l.getVisible() && s instanceof ol.source.TileWMS) {
+        const ns = new ol.source.TileWMS({ urls: s.getUrls(), params: s.getParams(), projection: s.getProjection(), crossOrigin: "anonymous" });
+        let err = 0; ns.on("tileloaderror", () => err++);
+        swaps.push({ l, s, ns, err: () => err }); l.setSource(ns); return;
+      }
       if (!(l instanceof ol.layer.Tile) || !l.getVisible() || !(s instanceof ol.source.XYZ) || !s.getUrls()) return;
       const T = 256 / pr;
       const ns = new ol.source.XYZ({ urls: s.getUrls(), crossOrigin: "anonymous", attributions: s.getAttributions(), interpolate: true,

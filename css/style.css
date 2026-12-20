@@ -372,3 +372,15 @@ body.attr-open #drawHint{bottom:calc(var(--attr-h) + 50px)}
 .spin{width:34px;height:34px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--accent);animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 #printBox .pr-row.sc label:first-child{flex:1.5}
+/* Xizmatlar (WMS/WFS) oynasi */
+.sv-box{width:min(560px,100%)}
+.sv-box input[type=url],.sv-box input[type=text]{width:100%;font:15px "Red Hat Text",system-ui,sans-serif;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);box-sizing:border-box}
+.sv-box .dd-btn{width:100%}
+.sv-row{display:flex;gap:8px}
+.sv-row input{flex:1}
+.sv-list{max-height:240px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;margin-top:8px;padding:4px}
+.sv-box label.sv-i{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0;padding:6px 8px;border-radius:6px;cursor:pointer}
+.sv-box label.sv-i:hover{background:rgba(224,17,95,.08)}
+.sv-i input{accent-color:var(--accent);margin-top:3px}
+.sv-i span{display:flex;flex-direction:column;min-width:0}
+.sv-i small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}

@@ -37,6 +37,7 @@
   const style = (f, res) => {
     const t = f.getGeometry().getType(), sel = selected.has(f);
     const col = sel ? "#00c2ff" : f.get("__color") || PINK;
+    if (f.get("__dim") != null && t === "LineString") return dimStyle(f, res ?? map.getView().getResolution(), col);
     const lw = f.get("№") ? 2.5 : 2.5;
     const out = [new ol.style.Style({
       stroke: new ol.style.Stroke({ color: col, width: sel ? 3.5 : 2.5 }),
@@ -65,7 +66,7 @@
 
   /* ---------- Saqlash va bekor qilish ---------- */
   const fmt = new ol.format.GeoJSON({ dataProjection: "EPSG:4326", featureProjection: "EPSG:3857" });
-  const clean = () => src.getFeatures().map(f => { const c = f.clone(); Object.keys(c.getProperties()).forEach(k => k.startsWith("__") && k !== "__color" && c.unset(k, true)); return c; });
+  const clean = () => src.getFeatures().map(f => { const c = f.clone(); Object.keys(c.getProperties()).forEach(k => k.startsWith("__") && k !== "__color" && k !== "__dim" && c.unset(k, true)); return c; });
   const snapshot = () => fmt.writeFeatures(clean());
   let history = [], future = [], restoring = false;
   function save(push = true) {
@@ -104,6 +105,7 @@
     { id: "ngon", t: "Muntazam ko'pburchak (n tomonli)", i: ICON('<path d="m12 3 8 6-3 10H7L4 9Z"/>') },
     { id: "circle", t: "Doira", i: ICON('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1" fill="currentColor"/>') },
     { id: "free", t: "Erkin chizish", i: ICON('<path d="M3 17c3-6 5 2 8-3s4-8 7-6 1 7 3 7"/>') },
+    { id: "dim", t: "O'lcham chizig'i (Dimension): boshi, oxiri, chiziq joyi", i: ICON('<path d="M4 8v10M20 8v10M4 13h16"/><path d="m3 14 2-2M19 14l2-2"/><path d="M9 7h6" stroke-width="1.4"/>') },
     { id: "text", t: "Matn", i: ICON('<path d="M5 6h14M12 6v13M9 19h6"/>') },
     { g: "Tahrirlash" },
     { id: "select", t: "Tanlash (Shift — bir nechta)", i: ICON('<path d="m5 3 14 8-6 2-2 7Z"/>') },
@@ -112,12 +114,16 @@
     { id: "copy", t: "Nusxa (Copy)", i: ICON('<rect x="8" y="8" width="12" height="12"/><path d="M4 16V4h12"/>') },
     { id: "rotate", t: "Burish (Rotate)", i: ICON('<path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/>') },
     { id: "scale", t: "Masshtab (Scale)", i: ICON('<rect x="3" y="11" width="10" height="10"/><path d="M13 11V5h6v6M14 10l7-7M16 3h5v5"/>') },
+    { id: "offset", t: "Offset (parallel siljitish)", i: ICON('<path d="M4 18 10 8h10"/><path d="M4 13 8 6h12" stroke-dasharray="2 2"/>') },
+    { id: "mirror", t: "Ko'zgu (Mirror)", i: ICON('<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7 4 17h5ZM15 7l5 10h-5Z"/>') },
+    { id: "trim", t: "Qirqish (Trim)", i: ICON('<path d="M3 12h7M14 12h7" /><path d="M12 4v16"/><path d="m9 9 6 6M15 9l-6 6" stroke-width="1.3"/>') },
+    { id: "extend", t: "Uzaytirish (Extend)", i: ICON('<path d="M3 12h11"/><path d="M14 12h5" stroke-dasharray="2 2"/><path d="M20 5v14"/><path d="m11 9 3 3-3 3"/>') },
     { id: "delete", t: "O'chirish (Erase)", i: ICON('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>') },
     { g: "Boshqa" },
     { id: "undo", t: "Bekor qilish (Ctrl+Z)", i: ICON('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'), cmd: true },
     { id: "redo", t: "Qaytarish (Ctrl+Y)", i: ICON('<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>'), cmd: true },
     { id: "labels", t: "O'lcham yozuvlari", i: ICON('<path d="M3 17h18M3 17v-3M21 17v-3M8 17v-2M13 17v-2M17 17v-2"/><path d="M8 8h8M12 8v-3"/>'), cmd: true },
-    { id: "export", t: "Yuklab olish (GeoJSON / KML)", i: ICON('<path d="M12 4v11M7 10l5 5 5-5M4 20h16"/>'), cmd: true },
+    { id: "export", t: "Yuklab olish (DXF / GeoJSON / KML)", i: ICON('<path d="M12 4v11M7 10l5 5 5-5M4 20h16"/>'), cmd: true },
     { id: "import", t: "Ochish (GeoJSON / KML)", i: ICON('<path d="M12 20V9M7 14l5-5 5 5M4 4h16"/>'), cmd: true },
     { id: "clear", t: "Hammasini tozalash", i: ICON('<path d="M4 20h16M6 16 16 6l3 3-10 10H6Z"/>'), cmd: true }
   ];
@@ -144,7 +150,12 @@
     copy: "Obyektni bosib suring — nusxasi o'sha joyda qoladi.",
     rotate: "Obyektni bosib, markazi atrofida aylantiring.",
     scale: "Obyektni bosib, markazidan uzoqlashtiring yoki yaqinlashtiring.",
-    delete: "O'chirish uchun obyektni bosing."
+    delete: "O'chirish uchun obyektni bosing.",
+    dim: "O'lcham: o'lchanadigan boshi va oxirini bosing, so'ng o'lcham chizig'i joyini bosing.",
+    offset: "Offset: chiziq yoki poligonni bosing va masofani kiriting.",
+    mirror: "Ko'zgu: obyektni bosing.",
+    trim: "Qirqish: chiziqning olib tashlanadigan qismini bosing (kesuvchi — boshqa chizmalar).",
+    extend: "Uzaytirish: chiziqning uzaytiriladigan uchiga yaqin joyni bosing — keyingi obyektgacha cho'ziladi."
   };
 
   /* ---------- Tanlash ---------- */
@@ -274,6 +285,249 @@
     map.getOverlays().item(0).setPosition(coord);
   }
 
+  /* ---------- CAD yordamchilari: o'lcham, offset, ko'zgu, qirqish, uzaytirish ---------- */
+  const kAt = c => 1 / Math.cos(ol.proj.toLonLat(c)[1] * Math.PI / 180); // 1 m → EPSG:3857 birligi
+  const segM = (a, b) => ol.sphere.getLength(new ol.geom.LineString([a, b]));
+  function dimParts(a, b, off) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, n = [-dy / L, dx / L], u = [dx / L, dy / L];
+    const a2 = [a[0] + n[0] * off, a[1] + n[1] * off], b2 = [b[0] + n[0] * off, b[1] + n[1] * off];
+    return { a2, b2, n, u, L };
+  }
+  const dimOff = (a, b, c) => { const { n } = dimParts(a, b, 0); return (c[0] - a[0]) * n[0] + (c[1] - a[1]) * n[1]; };
+  function dimStyle(f, res, col) {
+    const c = f.getGeometry().getCoordinates();
+    if (c.length < 2) return [];
+    const [a, b] = c, off = c.length > 2 ? dimOff(a, b, c[2]) : (f.get("__dim") === true ? 0 : +f.get("__dim") || 0);
+    const { a2, b2, n, u } = dimParts(a, b, off), sg = Math.sign(off) || 1, ov = 6 * res * sg, tk = 5 * res;
+    const ext = new ol.geom.MultiLineString([[a, [a2[0] + n[0] * ov, a2[1] + n[1] * ov]], [b, [b2[0] + n[0] * ov, b2[1] + n[1] * ov]]]);
+    const d = [(u[0] + n[0]) * tk, (u[1] + n[1]) * tk];
+    const ticks = new ol.geom.MultiLineString([[[a2[0] - d[0], a2[1] - d[1]], [a2[0] + d[0], a2[1] + d[1]]], [[b2[0] - d[0], b2[1] - d[1]], [b2[0] + d[0], b2[1] + d[1]]]]);
+    let rot = -Math.atan2(b[1] - a[1], b[0] - a[0]);
+    if (rot > Math.PI / 2) rot -= Math.PI; else if (rot < -Math.PI / 2) rot += Math.PI;
+    const w = selected.has(f) ? 2.2 : 1.4;
+    return [
+      new ol.style.Style({ geometry: ext, stroke: new ol.style.Stroke({ color: col, width: 1 }) }),
+      new ol.style.Style({ geometry: new ol.geom.LineString([a2, b2]), stroke: new ol.style.Stroke({ color: col, width: w }) }),
+      new ol.style.Style({ geometry: ticks, stroke: new ol.style.Stroke({ color: col, width: w + 0.8 }) }),
+      new ol.style.Style({ geometry: new ol.geom.Point([(a2[0] + b2[0]) / 2, (a2[1] + b2[1]) / 2]), text: new ol.style.Text({
+        text: `${segM(a, b).toFixed(2)} m`, rotation: rot, offsetY: -9, font: '600 12px "Red Hat Text",sans-serif',
+        fill: new ol.style.Fill({ color: "#fff" }), stroke: new ol.style.Stroke({ color: "#0b1f4b", width: 3.5 }) }) })
+    ];
+  }
+  // Polyline yoki yopiq halqani d masofaga parallel siljitish (chap tomon — musbat), burchaklar kesishmada
+  function offsetPath(pts, d, closed) {
+    const n = pts.length, segs = [];
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
+      const a = pts[i], b = pts[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+      if (!L) continue;
+      const nx = -dy / L * d, ny = dx / L * d;
+      segs.push([[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny]]);
+    }
+    if (!segs.length) return null;
+    const lx = (p, q) => {
+      const [x1, y1] = p[0], [x2, y2] = p[1], [x3, y3] = q[0], [x4, y4] = q[1];
+      const den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+      if (Math.abs(den) < 1e-9) return null;
+      const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den;
+      return [x1 + t * (x2 - x1), y1 + t * (y2 - y1)];
+    };
+    const out = closed ? [] : [segs[0][0]];
+    for (let i = closed ? 0 : 1; i < segs.length; i++) {
+      const p = segs[(i - 1 + segs.length) % segs.length], q = segs[i], x = lx(p, q);
+      if (!x || Math.hypot(x[0] - q[0][0], x[1] - q[0][1]) > 4 * Math.abs(d)) out.push(p[1], q[0]); else out.push(x);
+    }
+    if (closed) out.push(out[0]); else out.push(segs[segs.length - 1][1]);
+    return out;
+  }
+  const ringArea = r => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+  // Kesmalar kesishuvi: t — birinchi kesmada, u — ikkinchisida (0..1)
+  function xSeg(p1, p2, p3, p4) {
+    const d1 = [p2[0] - p1[0], p2[1] - p1[1]], d2 = [p4[0] - p3[0], p4[1] - p3[1]], den = d1[0] * d2[1] - d1[1] * d2[0];
+    if (Math.abs(den) < 1e-12) return null;
+    const t = ((p3[0] - p1[0]) * d2[1] - (p3[1] - p1[1]) * d2[0]) / den, u = ((p3[0] - p1[0]) * d1[1] - (p3[1] - p1[1]) * d1[0]) / den;
+    return u >= -1e-9 && u <= 1 + 1e-9 ? { t, u } : null;
+  }
+  function edges(except) {
+    const out = [];
+    for (const f of src.getFeatures()) {
+      if (f === except || f.get("__dim") != null || f.get("Turi") === "Matn") continue;
+      const g = f.getGeometry(), t = g.getType();
+      const rings = t === "LineString" ? [g.getCoordinates()] : t === "Polygon" ? g.getCoordinates() : t === "MultiLineString" ? g.getCoordinates() : [];
+      rings.forEach(r => { for (let i = 0; i < r.length - 1; i++) out.push([r[i], r[i + 1]]); });
+    }
+    return out;
+  }
+  // Polyline bo'ylab masofa (parametr) va bosilgan nuqtaning eng yaqin parametri
+  function along(c) { const cum = [0]; for (let i = 1; i < c.length; i++) cum.push(cum[i - 1] + Math.hypot(c[i][0] - c[i - 1][0], c[i][1] - c[i - 1][1])); return cum; }
+  function project(c, cum, p) {
+    let best = { d: Infinity, s: 0 };
+    for (let i = 0; i < c.length - 1; i++) {
+      const a = c[i], b = c[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2));
+      const d = Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]);
+      if (d < best.d) best = { d, s: cum[i] + t * Math.sqrt(L2) };
+    }
+    return best.s;
+  }
+  function sub(c, cum, s0, s1) {
+    const at = s => { for (let i = 0; i < c.length - 1; i++) if (s <= cum[i + 1] + 1e-9) { const t = (s - cum[i]) / ((cum[i + 1] - cum[i]) || 1); return [c[i][0] + t * (c[i + 1][0] - c[i][0]), c[i][1] + t * (c[i + 1][1] - c[i][1])]; } return c[c.length - 1]; };
+    const out = [at(s0)];
+    for (let i = 1; i < c.length - 1; i++) if (cum[i] > s0 + 1e-9 && cum[i] < s1 - 1e-9) out.push(c[i]);
+    out.push(at(s1));
+    return out;
+  }
+  const isLine = f => f && f.getGeometry().getType() === "LineString" && f.get("__dim") == null;
+  function trimAt(f, p) {
+    const c = f.getGeometry().getCoordinates(), cum = along(c), tot = cum[cum.length - 1], E = edges(f), xs = [];
+    for (let i = 0; i < c.length - 1; i++) for (const [e1, e2] of E) { const x = xSeg(c[i], c[i + 1], e1, e2); if (x && x.t > 1e-9 && x.t < 1 - 1e-9) xs.push(cum[i] + x.t * (cum[i + 1] - cum[i])); }
+    const sc = project(c, cum, p), eps = tot * 1e-7;
+    const s1 = Math.max(-1, ...xs.filter(s => s < sc - eps)), s2 = Math.min(Infinity, ...xs.filter(s => s > sc + eps));
+    if (s1 < 0 && s2 === Infinity) return G.toast("Bu chiziqni kesib o'tadigan obyekt yo'q — qirqib bo'lmaydi", true);
+    const parts = [];
+    if (s1 > eps) parts.push(sub(c, cum, 0, s1));
+    if (s2 < tot - eps) parts.push(sub(c, cum, s2, tot));
+    if (!parts.length) { src.removeFeature(f); return save(); }
+    f.setGeometry(new ol.geom.LineString(parts[0])); relabel(f);
+    if (parts[1]) { const g = f.clone(); g.setGeometry(new ol.geom.LineString(parts[1])); relabel(g); src.addFeature(g); }
+    save();
+  }
+  function extendAt(f, p) {
+    const c = f.getGeometry().getCoordinates(), cum = along(c), start = project(c, cum, p) < cum[cum.length - 1] / 2;
+    const [e, q] = start ? [c[0], c[1]] : [c[c.length - 1], c[c.length - 2]];
+    const dx = e[0] - q[0], dy = e[1] - q[1], L = Math.hypot(dx, dy);
+    if (!L) return;
+    const far = [e[0] + dx / L * 5e5, e[1] + dy / L * 5e5];
+    let best = Infinity;
+    for (const [a, b] of edges(f)) { const x = xSeg(e, far, a, b); if (x && x.t > 1e-9 && x.t < best) best = x.t; }
+    if (best === Infinity) return G.toast("Yo'nalishda chegara obyekt topilmadi — uzaytirib bo'lmaydi", true);
+    const np = [e[0] + (far[0] - e[0]) * best, e[1] + (far[1] - e[1]) * best];
+    if (start) c[0] = np; else c[c.length - 1] = np;
+    f.setGeometry(new ol.geom.LineString(c)); relabel(f); save();
+  }
+  function mirrorFeat(f, p1, p2) {
+    const dx = p2[0] - p1[0], dy = p2[1] - p1[1], L2 = dx * dx + dy * dy;
+    if (!L2) return;
+    const g = f.getGeometry().clone();
+    g.applyTransform((inp, out, dim = 2) => {
+      for (let i = 0; i < inp.length; i += dim) {
+        const t = ((inp[i] - p1[0]) * dx + (inp[i + 1] - p1[1]) * dy) / L2, fx = p1[0] + t * dx, fy = p1[1] + t * dy;
+        out[i] = 2 * fx - inp[i]; out[i + 1] = 2 * fy - inp[i + 1];
+      }
+      return out;
+    });
+    const m = f.clone(); m.setGeometry(g);
+    if (m.get("__dim") != null) m.set("__dim", -(+m.get("__dim") || 0), true);
+    if (m.get("№")) m.unset("№", true);
+    relabel(m); src.addFeature(m);
+    if (m.getGeometry().getType() === "Polygon") G.polyHook?.(m);
+    save();
+  }
+  async function offsetFeat(f) {
+    const g = f.getGeometry(), t = g.getType();
+    if (!/LineString|Polygon/.test(t) || f.get("__dim") != null) return G.toast("Offset faqat chiziq va poligonga qo'llanadi", true);
+    const v = await G.dialog({ title: "Offset (parallel siljitish)", text: t === "Polygon" ? "Masofa, metr: musbat — tashqariga, manfiy — ichkariga." : "Masofa, metr: musbat — chap tomonga, manfiy — o'ng tomonga (chizilgan yo'nalish bo'yicha).", input: true, type: "number", value: String(offD) });
+    const d = parseFloat(String(v).replace(",", "."));
+    if (!isFinite(d) || !d) { if (v != null) G.toast("Masofa noto'g'ri", true); return; }
+    offD = d;
+    const k = kAt(ol.extent.getCenter(g.getExtent())) * d;
+    let ng;
+    if (t === "LineString") { const c = offsetPath(g.getCoordinates(), k, false); ng = c && new ol.geom.LineString(c); }
+    else { const r = g.getCoordinates()[0].slice(0, -1), c = offsetPath(r, ringArea(r) > 0 ? -k : k, true); ng = c && new ol.geom.Polygon([c]); }
+    if (!ng) return;
+    const m = f.clone(); m.setGeometry(ng);
+    if (m.get("№")) m.unset("№", true);
+    relabel(m); src.addFeature(m);
+    if (t === "Polygon") G.polyHook?.(m);
+    save();
+  }
+  let offD = 5;
+  // Bosib tanlanadigan CAD asboblari: offset, trim, extend, mirror (3 qadam)
+  function startPick(mode) {
+    let step = 0, feat = null, p1 = null;
+    const H = { mirror: ["Ko'zgu: obyektni bosing.", "Ko'zgu o'qining 1-nuqtasini bosing.", "Ko'zgu o'qining 2-nuqtasini bosing."] };
+    const hint = s => { if (H[mode]) $("drawHint").textContent = H[mode][s] + " Esc — chiqish."; };
+    const click = e => {
+      if (mode === "mirror" && step > 0) {
+        if (step === 1) { p1 = e.coordinate; step = 2; return hint(2); }
+        mirrorFeat(feat, p1, e.coordinate); selected.clear(); layer.changed(); step = 0; return hint(0);
+      }
+      const f = featAt(e.pixel);
+      if (!f) return;
+      if (mode === "offset") return offsetFeat(f);
+      if (mode === "trim" || mode === "extend") {
+        if (!isLine(f)) return G.toast("Qirqish va uzaytirish faqat chiziq (polyline) uchun. Poligonni avval tugunlar bilan tahrirlang.", true);
+        return mode === "trim" ? trimAt(f, e.coordinate) : extendAt(f, e.coordinate);
+      }
+      if (mode === "mirror") { feat = f; selected.clear(); selected.add(f); layer.changed(); step = 1; hint(1); }
+    };
+    map.on("singleclick", click);
+    inter.push({ _un: () => map.un("singleclick", click) });
+    if (mode === "mirror") map.addInteraction(snap);
+  }
+  function startDim() {
+    const d = new ol.interaction.Draw({ source: src, type: "LineString", maxPoints: 3, stopClick: true, style: f => (f.getGeometry().getType() === "LineString" ? dimStyle(f, map.getView().getResolution(), PINK) : style(f)) });
+    d.on("drawstart", e => e.feature.set("__dim", true, true));
+    d.on("drawend", e => {
+      const f = e.feature, c = f.getGeometry().getCoordinates();
+      if (c.length < 3 || segM(c[0], c[1]) < 0.01) { setTimeout(() => src.removeFeature(f)); return G.toast("O'lcham uchun 3 nuqta kerak: boshi, oxiri va chiziq joyi", true); }
+      f.setGeometry(new ol.geom.LineString([c[0], c[1]]));
+      f.set("__dim", dimOff(c[0], c[1], c[2]), true);
+      f.set("Turi", "O'lcham", true);
+      relabel(f);
+      setTimeout(() => save());
+    });
+    addI(d); map.addInteraction(snap);
+  }
+
+  /* ---------- DXF eksport (R12, tanlangan tizimning tekis koordinatalarida) ---------- */
+  function toDxf() {
+    const feats = src.getFeatures();
+    const ext = src.getExtent(), info = G.xyInfo(ol.proj.toLonLat(ol.extent.getCenter(ext)));
+    const P = c => proj4("EPSG:4326", info.def, ol.proj.toLonLat(c));
+    const lay = s => String(s || "0").normalize("NFKD").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "") || "0";
+    const txt = s => String(s).replace(/[^\x20-\x7e]/g, ch => "\\U+" + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0"));
+    const n = v => (+v).toFixed(4);
+    const [x1, y1] = P([ext[0], ext[1]]), [x2, y2] = P([ext[2], ext[3]]);
+    const h = Math.max(0.5, Math.min(25, Math.max(x2 - x1, y2 - y1) / 120));
+    const COL = { Poligon: 1, "To'rtburchak": 1, Kvadrat: 1, Doira: 1, Chiziq: 5, Polyline: 5, "Erkin chiziq": 5, Nuqta: 3, Matn: 7, "O'lcham": 2 };
+    const layers = new Map([["Yozuvlar", 7]]), E = [];
+    const ent = (...kv) => E.push(...kv.flat());
+    const line = (L, a, b) => ent(0, "LINE", 8, L, 10, n(a[0]), 20, n(a[1]), 30, 0, 11, n(b[0]), 21, n(b[1]), 31, 0);
+    const text = (L, p, s, hh = h, rot = 0) => ent(0, "TEXT", 8, L, 10, n(p[0]), 20, n(p[1]), 30, 0, 40, n(hh), 1, txt(s), 50, n(rot), 72, 1, 11, n(p[0]), 21, n(p[1]), 31, 0, 73, 2);
+    const poly = (L, pts, closed) => { ent(0, "POLYLINE", 8, L, 66, 1, 70, closed ? 1 : 0, 10, 0, 20, 0, 30, 0); pts.forEach(p => ent(0, "VERTEX", 8, L, 10, n(p[0]), 20, n(p[1]), 30, 0)); ent(0, "SEQEND", 8, L); };
+    for (const f of feats) {
+      const turi = f.get("Turi") || f.getGeometry().getType(), L = lay(turi), g = f.getGeometry(), t = g.getType();
+      if (!layers.has(L)) layers.set(L, COL[turi] || 4);
+      if (f.get("__dim") != null) {
+        const [a, b] = g.getCoordinates(), { a2, b2 } = dimParts(a, b, +f.get("__dim") || 0);
+        const A = P(a), B = P(b), A2 = P(a2), B2 = P(b2);
+        line(L, A, A2); line(L, B, B2); line(L, A2, B2);
+        let rot = Math.atan2(B2[1] - A2[1], B2[0] - A2[0]) * 180 / Math.PI; if (rot > 90) rot -= 180; if (rot < -90) rot += 180;
+        const m = [(A2[0] + B2[0]) / 2, (A2[1] + B2[1]) / 2], r = rot * Math.PI / 180;
+        text(L, [m[0] - Math.sin(r) * h * 0.8, m[1] + Math.cos(r) * h * 0.8], `${segM(a, b).toFixed(2)} m`, h, rot);
+        continue;
+      }
+      if (t === "Point") {
+        const p = P(g.getCoordinates());
+        if (turi === "Matn") text(L, p, f.get("Nomi") || "", h * 1.3);
+        else ent(0, "POINT", 8, L, 10, n(p[0]), 20, n(p[1]), 30, 0);
+        continue;
+      }
+      if (t === "LineString") poly(L, g.getCoordinates().map(P), false);
+      if (t === "Polygon") g.getCoordinates().forEach(r => poly(L, r.slice(0, -1).map(P), true));
+      const lab = f.get("№") ? `№${f.get("№")}` : null;
+      if (lab && t === "Polygon") text("Yozuvlar", P(g.getInteriorPoint().getCoordinates()), lab, h * 1.2);
+    }
+    const head = [0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1009", 9, "$INSUNITS", 70, 6,
+      9, "$EXTMIN", 10, n(x1), 20, n(y1), 30, 0, 9, "$EXTMAX", 10, n(x2), 20, n(y2), 30, 0, 0, "ENDSEC",
+      0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LAYER", 70, layers.size,
+      ...[...layers].flatMap(([nm, col]) => [0, "LAYER", 2, nm, 70, 0, 62, col, 6, "CONTINUOUS"]), 0, "ENDTAB", 0, "ENDSEC",
+      0, "SECTION", 2, "ENTITIES"];
+    const all = [...head, ...E, 0, "ENDSEC", 0, "EOF"];
+    let s = ""; for (let i = 0; i < all.length; i += 2) s += `${String(all[i]).padStart(3, " ")}\r\n${all[i + 1]}\r\n`;
+    return { s, name: info.name };
+  }
+
   /* ---------- Buyruqlar ---------- */
   function download(name, text, type) {
     const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type })), download: name });
@@ -286,9 +540,16 @@
     if (id === "export") {
       if (!src.getFeatures().length) return G.toast("Chizma yo'q", true);
       const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-      download(`chizmalar_${stamp}.geojson`, fmt.writeFeatures(clean(), { decimals: 8 }), "application/geo+json");
-      download(`chizmalar_${stamp}.kml`, new ol.format.KML({ extractStyles: false }).writeFeatures(clean(), { featureProjection: "EPSG:3857" }), "application/vnd.google-earth.kml+xml");
-      return G.toast("GeoJSON va KML (WGS-84) yuklab olindi");
+      const sysName = G.xyInfo(ol.proj.toLonLat(ol.extent.getCenter(src.getExtent()))).name;
+      return G.openDd(bar.querySelector('[data-tool="export"]'), [
+        { value: "dxf", label: `DXF — AutoCAD (${sysName})` },
+        { value: "geojson", label: "GeoJSON (WGS-84)" },
+        { value: "kml", label: "KML — Google Earth (WGS-84)" }
+      ], null, v => {
+        if (v === "dxf") { const r = toDxf(); download(`chizmalar_${stamp}_${r.name.replace(/[^A-Za-z0-9-]+/g, "_")}.dxf`, r.s, "application/dxf"); return G.toast(`DXF yuklab olindi: ${G.esc(r.name)}, metr`); }
+        if (v === "geojson") return download(`chizmalar_${stamp}.geojson`, fmt.writeFeatures(clean(), { decimals: 8 }), "application/geo+json");
+        download(`chizmalar_${stamp}.kml`, new ol.format.KML({ extractStyles: false }).writeFeatures(clean(), { featureProjection: "EPSG:3857" }), "application/vnd.google-earth.kml+xml");
+      });
     }
     if (id === "import") { fileIn.value = ""; return fileIn.click(); }
     if (id === "clear") {
@@ -340,6 +601,8 @@
     else if (id === "select") startSelect(false);
     else if (id === "delete") startSelect(true);
     else if (id === "vertex") startVertex();
+    else if (id === "dim") startDim();
+    else if (["offset", "mirror", "trim", "extend"].includes(id)) startPick(id);
     else startDrag(id);
   }
 

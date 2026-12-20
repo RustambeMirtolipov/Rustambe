@@ -176,7 +176,7 @@
     const cloud = onSrv ? `<i class="cloud-mark${priv ? " priv" : ""}" title="${priv ? "Shaxsiy: serverda, faqat sizning qurilmalaringizda" : "Umumiy qatlam (serverda)" + (it.rec.author ? " · " + esc(it.rec.author) : "")}">${priv ? "⟳" : "☁"}</i>` : "";
     const kids = it.children ? `<button data-act="kids" title="Ichki qatlamlar" aria-label="Ichki qatlamlarni yoyish" aria-expanded="${!collapsed.has(kidKey)}" class="${collapsed.has(kidKey) ? "" : "on"}">${icon.caret}</button>` : "";
     const tools = sec.radio ? "" : `<div class="i-tools">${kids}${share}
-        ${(it.rec?.kind === "vector" || /^adm[123]$/.test(it.adm || "") || (child && it.layer instanceof ol.layer.Vector)) ? `<button data-act="table" title="Atribut jadvali" aria-label="Atribut jadvali">${icon.table}</button>` : ""}
+        ${(it.rec?.kind === "vector" || it.wfs || /^adm[123]$/.test(it.adm || "") || (child && it.layer instanceof ol.layer.Vector)) ? `<button data-act="table" title="Atribut jadvali" aria-label="Atribut jadvali">${icon.table}</button>` : ""}
         ${it.extent ? `<button data-act="zoom" title="Qatlamga yaqinlashish" aria-label="Yaqinlashish">${icon.zoom}</button>` : ""}
         ${!child ? `<button data-act="opts" title="Shaffoflik va ma'lumot" aria-label="Sozlamalar" class="${opened.has(it.id) ? "on" : ""}">${icon.gear}</button>` : ""}
         ${sec.upload && !child && !ws && (!it.rec?.remote || A?.canEdit()) ? `<button data-act="del" title="O'chirish" aria-label="O'chirish">${icon.del}</button>` : ""}</div>`;
@@ -208,7 +208,7 @@
       } else {
         body = sec.items.map(it => itemRow(sec, it) + (it.children && !collapsed.has("kids:" + it.id) ? `<div class="sub">${it.children.map(c => itemRow(sec, c, true)).join("")}</div>` : "")).join("");
       }
-      const empty = sec.upload && !sec.items.length ? `<p class="hint">${sec.id === "imp" ? "DXF, KML/KMZ, GPX, GeoJSON, SHP, TXT/CSV/Excel (No, X, Y, H) faylini + bilan yuklang yoki xaritaga sudrab tashlang. Tizim va zona avtomatik aniqlanadi." : sec.split ? "UZKAD .shp yoki .zip yuklang (+). Maydon bo'yicha ichki qatlamlarga ajratiladi." : "Fayl yuklanmagan. Yuklash uchun + ni bosing."}</p>` : "";
+      const empty = sec.upload && !sec.items.length ? `<p class="hint">${sec.hint ? esc(sec.hint) : sec.id === "imp" ? "DXF, KML/KMZ, GPX, GeoJSON, SHP, TXT/CSV/Excel (No, X, Y, H) faylini + bilan yuklang yoki xaritaga sudrab tashlang. Tizim va zona avtomatik aniqlanadi." : sec.split ? "UZKAD .shp yoki .zip yuklang (+). Maydon bo'yicha ichki qatlamlarga ajratiladi." : "Fayl yuklanmagan. Yuklash uchun + ni bosing."}</p>` : "";
       const n = sec.radio ? "" : sec.items.length || "";
       return `<div class="group ${collapsed.has(sec.id) ? "collapsed" : ""}" data-sec="${sec.id}">
         <div class="g-head" data-act="toggle" role="button" tabindex="0" aria-expanded="${!collapsed.has(sec.id)}">${icon.caret}
@@ -232,7 +232,7 @@
     const t = e.target.closest("[data-act]");
     if (!t) return;
     const act = t.dataset.act;
-    if (act === "upload") { e.stopPropagation(); return pickFiles(t.dataset.sec); }
+    if (act === "upload") { e.stopPropagation(); const us = sections.find(s => s.id === t.dataset.sec); return us?.onAdd ? us.onAdd() : pickFiles(t.dataset.sec); }
     if (act === "toggle") return toggleKey(t.closest(".group").dataset.sec);
     if (act === "sub") return toggleKey(t.dataset.key);
     const row = t.closest(".item");
@@ -269,6 +269,7 @@
         (it.urls || []).forEach(u => URL.revokeObjectURL(u));
         sec.items = sec.items.filter(x => x !== it);
         if (it.rec) DB.del(it.rec.pid).catch(console.error);
+        it.onDel?.();
         render();
       });
     }
