@@ -425,3 +425,15 @@ body:not(.can-draw) .pl-del{display:none}
 #printBox{top:44px}
 /* Tanlov paneli ochiq bo'lsa xabar uning ostida chiqadi */
 #mapWrap:has(#selChip:not([hidden])) #toast{top:108px}
+.ob-box .ob-mono{font-family:ui-monospace,Consolas,monospace;font-size:13.5px}
+.ob-box select.ob-in{margin-top:4px}
+.stylerow.vstyle{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center}
+.stylerow.vstyle .linkbtn{grid-column:1/-1;justify-self:start}
+.stylerow.vstyle input[type=color]{width:34px;height:22px;padding:0;border:1px solid var(--line);border-radius:4px;vertical-align:middle;background:none}
+.stylerow.vstyle label{min-width:0}
+.stylerow.vstyle input[type=range]{flex:1;min-width:0;width:auto}
+.stylerow.vstyle output{min-width:28px;text-align:right}
+.stylerow.vstyle label:has(input[type=range]){grid-column:1/-1;order:2}
+.stylerow.vstyle .linkbtn{order:3}
+.stylerow.vstyle label:has(input[type=color]){order:1}
+.stylerow.vstyle{grid-template-columns:auto auto;justify-content:start}
