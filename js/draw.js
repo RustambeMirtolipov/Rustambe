@@ -36,6 +36,7 @@
   const labelOn = { v: true };
   // Poligon ichiga sig'adigan yozuv: to'g'ri to'rtburchakka yaqin o'lchamlar maydon va perimetrdan, eni gorizontal ekstentdan
   const mctx = document.createElement("canvas").getContext("2d");
+  const MIN_PX = 9;
   const FONT = px => `600 ${px}px "Red Hat Text",sans-serif`;
   function fitLabel(f, lab, r) {
     const g = f.getGeometry(), A = Math.abs(g.getArea()) / (r * r);
@@ -43,12 +44,11 @@
     const sp = P / 2, d = Math.sqrt(Math.max(0, sp * sp - 4 * A)), short = (sp - d) / 2, long = (sp + d) / 2;
     const W = Math.min(long, ol.extent.getWidth(e) / r) * 0.88, H = Math.min(short, ol.extent.getHeight(e) / r) * 0.88;
     const size = (txt, px) => { mctx.font = FONT(px); const ls = String(txt).split("\n"); return [Math.max(...ls.map(l => mctx.measureText(l).width)) + 4, ls.length * px * 1.2]; };
-    let [w, h] = size(lab, 12);
-    if (w <= W && h <= H) return { text: lab, font: FONT(12) };
-    const num = `№${f.get("№")}`;
-    [w, h] = size(num, 12);
-    const k = Math.min(1, W / w, H / h), px = Math.floor(12 * k * 2) / 2;
-    return px >= 8 ? { text: num, font: FONT(px) } : null;
+    // Hech qachon yashirilmaydi: avval to'liq yozuv kichrayib sig'diriladi, bo'lmasa "№N"; eng kichik o'lcham 9 px da qotadi
+    const fitPx = txt => { const [w, h] = size(txt, 12); return Math.min(12, Math.floor(12 * Math.min(W / w, H / h) * 2) / 2); };
+    const full = fitPx(lab);
+    if (full >= 9) return { text: lab, font: FONT(full) };
+    return { text: `№${f.get("№")}`, font: FONT(Math.max(MIN_PX, fitPx(`№${f.get("№")}`))) };
   }
   const rgba = (hex, a) => { const h = String(hex).replace("#", "").slice(0, 6), n = parseInt(h.length === 3 ? h.replace(/./g, "$&$&") : h, 16) || 0; return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
   const style = (f, res) => {
@@ -64,8 +64,7 @@
       declutterMode: "none"
     })];
     let lab = f.get("__label"), font = '600 12px "Red Hat Text",sans-serif';
-    // Yozuv poligondan katta bo'lmaydi: sig'masa — avval faqat "№N", keyin shrift kichrayadi (8 px gacha), baribir sig'masa — yozuvsiz.
-    // Ustma-ust tushgan yozuvlar qatlam darajasida yashiriladi (declutter).
+    // Yozuv poligonga sig'adigan qilib kichrayadi; 9 px dan keyin shu o'lchamda qoladi — hech bir yozuv yashirilmaydi
     if (t === "Polygon" && lab && f.get("№") && !sel) {
       const fit = fitLabel(f, lab, res ?? map.getView().getResolution());
       lab = fit && fit.text; font = fit && fit.font;
@@ -86,14 +85,14 @@
     }));
     return out;
   };
-  const layer = new ol.layer.Vector({ source: src, style, zIndex: 45, declutter: true });
+  const layer = new ol.layer.Vector({ source: src, style, zIndex: 45 });
   layer.set("title", "Chizmalar");
   map.addLayer(layer);
 
   /* ---------- Saqlash va bekor qilish ---------- */
   const fmt = new ol.format.GeoJSON({ dataProjection: "EPSG:4326", featureProjection: "EPSG:3857" });
   // Saqlanadigan uslub xossalari: umumiy rang, chegara/zalivka ranglari, shaffoflik, qalinlik, o'lcham siljishi
-  const KEEP = new Set(["__color", "__dim", "__stroke", "__fill", "__fillOp", "__sw"]);
+  const KEEP = new Set(["__color", "__dim", "__stroke", "__fill", "__fillOp", "__sw", "__ic"]);
   const clean = () => src.getFeatures().map(f => { const c = f.clone(); Object.keys(c.getProperties()).forEach(k => k.startsWith("__") && !KEEP.has(k) && c.unset(k, true)); return c; });
   const snapshot = () => fmt.writeFeatures(clean());
   let history = [], future = [], restoring = false;
@@ -304,7 +303,7 @@
         }
         feat.setGeometry(g); relabel(feat);
       },
-      handleUpEvent: () => { feat = null; save(); return false; }
+      handleUpEvent: () => { const f = feat; feat = null; save(); if (f) G.topoCheck?.(f, false); return false; }
     });
     addI(pi);
   }
@@ -337,7 +336,7 @@
   function startVertex() {
     const coll = new ol.Collection(selected.size ? [...selected] : src.getFeatures());
     const m = new ol.interaction.Modify({ features: coll, deleteCondition: e => ol.events.condition.altKeyOnly(e) && ol.events.condition.singleClick(e) });
-    m.on("modifyend", e => { e.features.forEach(relabel); save(); });
+    m.on("modifyend", e => { e.features.forEach(relabel); save(); e.features.forEach(f => G.topoCheck?.(f, false)); });
     addI(m); map.addInteraction(snap);
   }
 
@@ -487,7 +486,7 @@
     });
     const m = f.clone(); m.setGeometry(g);
     if (m.get("__dim") != null) m.set("__dim", -(+m.get("__dim") || 0), true);
-    if (m.get("№")) m.unset("№", true);
+    if (m.get("№")) m.unset("№", true); m.unset("Asosiy poligon", true); m.unset("Bino №", true); m.unset("__ic", true);
     relabel(m); src.addFeature(m);
     if (m.getGeometry().getType() === "Polygon") G.polyHook?.(m);
     save();
@@ -505,7 +504,7 @@
     else { const r = g.getCoordinates()[0].slice(0, -1), c = offsetPath(r, ringArea(r) > 0 ? -k : k, true); ng = c && new ol.geom.Polygon([c]); }
     if (!ng) return;
     const m = f.clone(); m.setGeometry(ng);
-    if (m.get("№")) m.unset("№", true);
+    if (m.get("№")) m.unset("№", true); m.unset("Asosiy poligon", true); m.unset("Bino №", true); m.unset("__ic", true);
     relabel(m); src.addFeature(m);
     if (t === "Polygon") G.polyHook?.(m);
     save();

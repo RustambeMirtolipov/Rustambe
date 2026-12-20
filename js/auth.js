@@ -278,7 +278,7 @@
       if (!feats.length) continue;
       feats.forEach(G.draw.relabel);
       const source = new ol.source.Vector({ features: feats });
-      const layer = new ol.layer.Vector({ source, style: G.draw.layer.getStyle(), zIndex: 44, declutter: true });
+      const layer = new ol.layer.Vector({ source, style: G.draw.layer.getStyle(), zIndex: 44 });
       const who = row.author || "foydalanuvchi";
       layer.set("title", "Chizmalar — " + who);
       G.map.addLayer(layer);
