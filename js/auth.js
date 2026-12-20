@@ -176,7 +176,7 @@
 
   // Yangi yuklangan qatlam: kirgan va ruxsati bor foydalanuvchida shaxsiy nusxa serverga
   async function autoSync(rec) {
-    if (!sb || !user || !canView() || !migrated || rec.srv || rec.remote) return false;
+    if (!sb || !user || !canEdit() || !migrated || rec.srv || rec.remote) return false;
     if (rec.kind === "raster" && rec.blob?.size > MAXF) {
       G.toast(`<b>${esc(rec.name)}</b> ${(rec.blob.size / 1048576).toFixed(0)} MB — 50 MB dan katta, faqat shu qurilmada saqlandi.`, true);
       return false;

@@ -177,7 +177,7 @@
     const tools = sec.radio ? "" : `<div class="i-tools">${kids}${share}
         ${it.extent ? `<button data-act="zoom" title="Qatlamga yaqinlashish" aria-label="Yaqinlashish">${icon.zoom}</button>` : ""}
         ${!child ? `<button data-act="opts" title="Shaffoflik va ma'lumot" aria-label="Sozlamalar" class="${opened.has(it.id) ? "on" : ""}">${icon.gear}</button>` : ""}
-        ${sec.upload && !child && !ws && (!it.rec?.remote || A?.canEdit() || priv) ? `<button data-act="del" title="O'chirish" aria-label="O'chirish">${icon.del}</button>` : ""}</div>`;
+        ${sec.upload && !child && !ws && (!it.rec?.remote || A?.canEdit()) ? `<button data-act="del" title="O'chirish" aria-label="O'chirish">${icon.del}</button>` : ""}</div>`;
     const more = !sec.radio && !child && opened.has(it.id) ? `<div class="opts">${it.meta ? `<div class="meta">${esc(it.meta)}</div>` : ""}
       ${it.adm ? `<div class="stylerow">
         <label>Rang <input type="color" value="${admSt[it.adm].color}" data-act="acolor" aria-label="Chiziq rangi"></label>
@@ -251,7 +251,7 @@
         .catch(e => { console.error(e); t.disabled = false; toast("Serverga saqlanmadi: " + esc(e.message || e), true); });
     }
     if (act === "del") {
-      const srv = it.rec?.srv && (window.GPAuth?.canEdit() || it.rec.priv) ? it.rec.srv : null;
+      const srv = it.rec?.srv && window.GPAuth?.canEdit() ? it.rec.srv : null;
       const txt = srv && it.rec.priv ? `"${it.title}" qatlami serverdan va barcha qurilmalaringizdan o'chiriladi. Davom etilsinmi?`
         : srv ? `"${it.title}" umumiy qatlami serverdan ham o'chiriladi va boshqa foydalanuvchilarda ham yo'qoladi. Davom etilsinmi?`
         : `"${it.title}" qatlami xaritadan va brauzer xotirasidan o'chirilsinmi?`;
@@ -410,7 +410,10 @@
   /* ---------- Fayl yuklash ---------- */
   const fileInput = $("fileInput");
   let pendingSec = null;
+  const NO_UP = "Fayl yuklash faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.";
+  const canUp = () => document.body.classList.contains("can-draw");
   function pickFiles(secId) {
+    if (!canUp()) return toast(NO_UP, true);
     pendingSec = secId;
     fileInput.accept = sections.find(s => s.id === secId).accept || "";
     fileInput.value = "";
@@ -682,6 +685,7 @@
   addEventListener("dragover", e => e.preventDefault());
   addEventListener("drop", e => {
     e.preventDefault(); dragN = 0; document.body.classList.remove("dragging");
+    if (!canUp()) { if (e.dataTransfer?.files?.length) toast(NO_UP, true); return; }
     const files = [...(e.dataTransfer?.files || [])];
     if (!files.length) return;
     const g = e.target.closest?.(".group[data-sec]");
