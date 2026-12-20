@@ -72,7 +72,7 @@
   G.polyHook = f => {
     const p = findParent(f);
     if (p) attach(f, p);
-    else { const n = nextNum(); f.set("№", n, true); f.set("__color", pickColor(n), true); }
+    else { const n = nextNum(); f.set("№", n, true); f.set("__color", pickColor(n), true); setTimeout(() => G.topoCheck?.(f, true), 0); }
     lookup(f);
   };
 
@@ -154,7 +154,7 @@
         ${list.length ? `<div class="pl-bar">
           <label class="h-chk"><input type="checkbox" data-pact="all" ${allOn ? "checked" : ""}> Hammasi</label>
           <span class="pl-sel">${sel ? `${sel} ta belgilangan` : "belgilanmasa — hammasi"}</span>
-          <span class="pl-acts"><button class="pl-ic pl-col" data-pact="recolor" title="Rang va shaffoflik: ${sel ? "belgilanganlar" : "hammasi"}" aria-label="Poligonlar rangi">${IPAL}</button>
+          <span class="pl-acts"><button class="pl-ic pl-topo" data-pact="topo" title="Topologiya: ustma-ust tushgan poligonlarni tekshirish (dopusk 1%)" aria-label="Topologiyani tekshirish"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/><path d="M10 10h4v4h-4z" fill="currentColor" stroke="none"/></svg></button><button class="pl-ic pl-col" data-pact="recolor" title="Rang va shaffoflik: ${sel ? "belgilanganlar" : "hammasi"}" aria-label="Poligonlar rangi">${IPAL}</button>
           ${sel ? `<button class="pl-ic pl-del" data-pact="delsel" title="Belgilangan ${sel} ta poligonni o'chirish" aria-label="Belgilangan ${sel} ta poligonni o'chirish">${IDEL}<b>${sel}</b></button>` : ""}</span></div>
           <div class="pl-exp"><button data-pact="kml">.kml</button><button data-pact="shp">.shp</button><button data-pact="xlsx">Excel</button></div>
           <div class="pl-list">${rows}</div>`
@@ -174,6 +174,7 @@
     if (a === "del" && f) { G.dialog({ title: "Poligonni o'chirish", text: `№${f.get("№")} poligon o'chirilsinmi?`, ok: "O'chirish", danger: true }).then(yes => { if (yes) { src.removeFeature(f); D.save(); } }); return; }
     if (a === "delsel") return delChecked(true);
     if (a === "recolor") return recolorMenu(t);
+    if (a === "topo") return G.topoAll?.();
     if (a === "kml" || a === "shp" || a === "xlsx") return exportSel(a);
   });
   wrap.addEventListener("change", e => {
@@ -193,6 +194,7 @@
     G.dialog({ title: "Poligonlarni o'chirish", text: `Belgilangan ${fs.length} ta poligon o'chirilsinmi? Ctrl+Z bilan qaytarish mumkin.`, ok: `O'chirish (${fs.length})`, danger: true }).then(yes => yes && go());
   }
   G.polyDeleteChecked = () => delChecked(false);
+  G.polyApi = { polys, checked, render: () => render(), PARENT };
 
   // Belgilangan (bo'lmasa hamma) poligonlar rangi: bir xil, tasodifiy yoki palitra tartibida
   const randColor = () => { const h = Math.random() * 360, s = 0.65 + Math.random() * 0.3, l = 0.42 + Math.random() * 0.14;

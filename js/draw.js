@@ -303,7 +303,7 @@
         }
         feat.setGeometry(g); relabel(feat);
       },
-      handleUpEvent: () => { feat = null; save(); return false; }
+      handleUpEvent: () => { const f = feat; feat = null; save(); if (f) G.topoCheck?.(f, false); return false; }
     });
     addI(pi);
   }
@@ -336,7 +336,7 @@
   function startVertex() {
     const coll = new ol.Collection(selected.size ? [...selected] : src.getFeatures());
     const m = new ol.interaction.Modify({ features: coll, deleteCondition: e => ol.events.condition.altKeyOnly(e) && ol.events.condition.singleClick(e) });
-    m.on("modifyend", e => { e.features.forEach(relabel); save(); });
+    m.on("modifyend", e => { e.features.forEach(relabel); save(); e.features.forEach(f => G.topoCheck?.(f, false)); });
     addI(m); map.addInteraction(snap);
   }
 
