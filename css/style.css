@@ -129,7 +129,7 @@ body.panel-closed #panel{margin-left:calc(-1 * var(--panel-w))}
 .ol-popup .copy{font:600 11.5px "Red Hat Text",system-ui,sans-serif;border:1px solid var(--line);background:transparent;color:var(--accent);border-radius:5px;padding:2px 8px;margin-top:3px;cursor:pointer}
 #dropHint{position:absolute;inset:12px;border:3px dashed var(--accent);border-radius:14px;background:rgba(224,17,95,.08);display:none;place-items:center;font:800 22px "Red Hat Display",system-ui,sans-serif;color:var(--accent);pointer-events:none}
 body.dragging #dropHint{display:grid}
-#toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(560px,90%);box-shadow:0 6px 24px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .2s}
+#toast{position:absolute;left:50%;top:60px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(560px,90%);box-shadow:0 6px 24px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.show{opacity:1}
 #toast.err{background:#a3123f}
 
@@ -303,3 +303,72 @@ body.dragging #dropHint{display:grid}
 .cloud-mark.priv{color:#2f6fe0}
 /* Chizish huquqi faqat Tahrirlovchi va Administratorda */
 body:not(.can-draw) #drawbar,body:not(.can-draw) #drawHint,body:not(.can-draw) [data-pact=del],body:not(.can-draw) .g-up[data-act=upload],body:not(.can-draw) #dropHint{display:none!important}
+
+/* ---------- Xarita asboblari: o'lchov, jadval, chop etish ---------- */
+#maptools{position:absolute;left:10px;top:10px;z-index:6;display:flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#maptools button{display:flex;align-items:center;gap:6px;height:34px;padding:0 9px;border:0;border-radius:7px;background:transparent;color:var(--ink);font:600 13px "Red Hat Text",system-ui,sans-serif;cursor:pointer}
+#maptools button:hover{background:rgba(224,17,95,.16);color:var(--accent)}
+#maptools button[aria-pressed=true]{background:var(--accent);color:#fff}
+#maptools button[hidden]{display:none}
+#maptools .mt-sep{width:1px;align-self:stretch;margin:4px 3px;background:var(--line)}
+@media(max-width:1000px){#maptools button span{display:none}#maptools button{padding:0 8px}}
+.m-tip{background:rgba(11,31,75,.92);color:#fff;border-radius:8px;padding:5px 9px;font:500 12px/1.35 "Red Hat Text",system-ui,sans-serif;white-space:nowrap;box-shadow:0 3px 12px rgba(0,0,0,.3);display:flex;flex-direction:column;pointer-events:none}
+.m-tip b{font-size:13.5px}
+.m-tip small{font-size:11px;opacity:.85}
+.m-tip.done{background:var(--accent);pointer-events:auto}
+.m-tip .m-act{display:flex;gap:4px;margin-top:4px}
+.m-tip .m-act button{background:rgba(255,255,255,.2);border:0;color:#fff;border-radius:5px;font:600 11px "Red Hat Text",sans-serif;padding:2px 7px;cursor:pointer}
+.m-tip .m-act button:hover{background:#fff;color:var(--accent)}
+#drawHint.m-hint{background:var(--navy)}
+.btn.sm{min-height:30px;padding:3px 10px;font-size:13px}
+.dd-btn.sm{min-height:30px;font-size:13px;min-width:0}
+
+/* Atribut jadvali */
+:root{--attr-h:260px}
+#attr{position:absolute;left:0;right:0;bottom:0;height:var(--attr-h);z-index:7;background:var(--panel);color:var(--ink);border-top:2px solid var(--accent);display:flex;flex-direction:column;box-shadow:0 -8px 24px rgba(0,0,0,.25)}
+#attr[hidden]{display:none}
+#atResize{position:absolute;left:0;right:0;top:-5px;height:9px;cursor:ns-resize}
+#atResize:hover{background:rgba(224,17,95,.35)}
+.at-head{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.at-head strong{font:700 14px "Red Hat Display",system-ui,sans-serif}
+#atLayer{max-width:280px}
+#atLayer span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#atSearch{font:14px "Red Hat Text",system-ui,sans-serif;padding:4px 8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:180px;min-height:30px}
+.at-count{font-size:12.5px;color:var(--muted)}
+.at-sp{flex:1}
+.at-body{flex:1;overflow:auto}
+.at-body table{border-collapse:collapse;font-size:12.5px;min-width:100%}
+.at-body th{position:sticky;top:0;background:var(--hover);text-align:left;font-weight:700;padding:5px 10px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none}
+.at-body th:hover{color:var(--accent)}
+.at-body th.asc::after{content:" ▲";color:var(--accent);font-size:10px}
+.at-body th.desc::after{content:" ▼";color:var(--accent);font-size:10px}
+.at-body td{padding:4px 10px;border-bottom:1px solid var(--line);white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis}
+.at-body .n{color:var(--muted);text-align:right;width:1%}
+.at-body tbody tr{cursor:pointer}
+.at-body tbody tr:hover{background:rgba(224,17,95,.08)}
+.at-body tbody tr.sel{background:var(--accent);color:#fff}
+.at-body tbody tr.sel .n{color:#fff}
+.at-empty{padding:16px;color:var(--muted);margin:0}
+.at-more{margin:8px 12px}
+body.attr-open #bottomBar{bottom:calc(var(--attr-h) + 8px)}
+body.attr-open .ol-attribution{bottom:calc(var(--attr-h) + .5em)}
+body.attr-open #drawHint{bottom:calc(var(--attr-h) + 50px)}
+
+/* Chop etish paneli */
+#printBox{position:absolute;left:10px;top:58px;z-index:7;width:300px;max-height:calc(100% - 120px);overflow-y:auto;background:var(--panel);color:var(--ink);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.3);padding:10px 12px 12px;font-size:13px}
+#printBox[hidden]{display:none}
+#printBox .pr-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
+#printBox .pr-head strong{font:700 15px "Red Hat Display",system-ui,sans-serif}
+#printBox label{display:flex;flex-direction:column;gap:3px;font-weight:600;font-size:12px;color:var(--muted);margin-top:8px;flex:1;min-width:0}
+#printBox input[type=text]{font:14px "Red Hat Text",system-ui,sans-serif;padding:6px 8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+#printBox .pr-row{display:flex;gap:8px;align-items:flex-end}
+#printBox .dd-btn{width:100%}
+#printBox .dd-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#printBox label.pr-chk{flex-direction:row;align-items:center;gap:6px;color:var(--ink);padding-bottom:6px}
+#printBox .pr-hint{margin:10px 0 0;font-size:11.5px;color:var(--muted)}
+#printBox .pr-act{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+.pr-busy{display:flex;flex-direction:column;align-items:center;gap:8px;width:min(360px,100%);text-align:center}
+.pr-busy p{margin:0}
+.spin{width:34px;height:34px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--accent);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#printBox .pr-row.sc label:first-child{flex:1.5}
