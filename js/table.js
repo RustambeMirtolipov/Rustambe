@@ -34,7 +34,7 @@
     for (const sec of G.sections) {
       for (const it of sec.items) {
         if (sec.id === "admin") { if (it.adm !== "adm0") out.push({ key: "i" + it.id, title: it.title, group: sec.title, layer: it.layer }); continue; }
-        if (it.rec?.kind !== "vector") continue;
+        if (it.rec?.kind !== "vector" && !it.wfs) continue;
         out.push({ key: "i" + it.id, title: it.title, group: sec.title, layer: it.layer });
         (it.children || []).forEach(c => out.push({ key: "i" + c.id, title: "   " + c.title, group: sec.title, layer: c.layer }));
       }
