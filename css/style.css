@@ -401,9 +401,9 @@ body.attr-open #drawHint{bottom:calc(var(--attr-h) + 50px)}
 .adot{font-style:normal;margin:0 5px}
 @media(max-width:760px){.brand .author{font-size:10.5px}#top .logo{display:none}#top{padding:0 8px}}
 /* Tanlanganlar paneli (xaritada) */
-#selChip{position:absolute;left:50%;top:60px;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:8px;background:var(--navy);color:#fff;border-radius:10px;padding:5px 6px 5px 12px;box-shadow:0 6px 20px rgba(0,0,0,.3);font-size:13px}
+#selChip{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:3px;background:rgba(11,31,75,.94);color:#fff;border-radius:9px;padding:3px 3px 3px 10px;box-shadow:0 6px 20px rgba(0,0,0,.3);font-size:12px;flex-wrap:nowrap;white-space:nowrap;max-width:calc(100% - 140px);overflow-x:auto;scrollbar-width:none}
+#selChip b{margin-right:5px}
 #selChip[hidden]{display:none}
-#selChip{flex-wrap:wrap;justify-content:center;max-width:calc(100% - 24px)}
 #selChip b{white-space:nowrap}
 .ob-box .ob-in{width:100%;font:15px "Red Hat Text",system-ui,sans-serif;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);box-sizing:border-box}
 .ob-box textarea.ob-in{resize:vertical}
@@ -413,7 +413,10 @@ body.attr-open #drawHint{bottom:calc(var(--attr-h) + 50px)}
 .ob-grid input[type=color]{display:block;width:100%;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:2px;margin-top:4px;cursor:pointer}
 .ob-grid input[type=range]{display:block;width:100%;margin-top:10px;accent-color:var(--accent)}
 .ob-box .modal-actions{margin-top:14px}
-#selChip button{border:0;border-radius:7px;font:600 12.5px "Red Hat Text",system-ui,sans-serif;padding:5px 10px;cursor:pointer;background:rgba(255,255,255,.16);color:#fff}
+#selChip button{flex:0 0 auto;border:0;border-radius:6px;font:600 11.5px "Red Hat Text",system-ui,sans-serif;padding:4px 7px;cursor:pointer;background:rgba(255,255,255,.13);color:#fff}
+#selChip button:hover{background:rgba(255,255,255,.26)}
+#selChip .sc-sep{width:1px;height:16px;background:rgba(255,255,255,.25);margin:0 2px;flex:0 0 auto}
+#mapWrap:has(#selChip:not([hidden])) #drawHint{bottom:92px}
 #selChip .sc-del{background:var(--accent)}
 .pl-acts{display:flex;align-items:center;gap:4px;margin-left:auto}
 .pl-ic{display:flex;align-items:center;gap:3px;height:26px;min-width:26px;justify-content:center;border:1px solid var(--line);border-radius:7px;background:transparent;color:inherit;font:700 12px "Red Hat Text",system-ui,sans-serif;padding:0 6px;cursor:pointer}
@@ -427,7 +430,6 @@ body:not(.can-draw) .pl-del,body:not(.can-draw) .pl-col{display:none}
 #maptools .mt-sep{margin:3px 2px}
 #printBox{top:44px}
 /* Tanlov paneli ochiq bo'lsa xabar uning ostida chiqadi */
-#mapWrap:has(#selChip:not([hidden])) #toast{top:108px}
 .ob-box .ob-mono{font-family:ui-monospace,Consolas,monospace;font-size:13.5px}
 .ob-box select.ob-in{margin-top:4px}
 .stylerow.vstyle{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center}
