@@ -168,15 +168,16 @@
     const type = sec.radio ? "radio" : "checkbox";
     const sw = it.color ? `<i class="swatch" style="border-color:${it.color};background:${it.color}33"></i>` : "";
     const kidKey = "kids:" + it.id;
-    const A = window.GPAuth, shared = !!(it.rec?.remote || it.rec?.srv);
-    const share = A?.canEdit() && sec.upload && !child && it.rec && !it.rec.remote
-      ? `<button data-act="share" class="${it.rec.srv ? "on" : ""}" title="${it.rec.srv ? "Serverda saqlangan (hamma ko'radi)" : "Serverga saqlash — ruxsatli foydalanuvchilar ko'radi"}" aria-label="Serverga saqlash">${icon.cloud}</button>` : "";
-    const cloud = shared ? `<i class="cloud-mark" title="Umumiy qatlam (serverda)${it.rec.author ? " · " + esc(it.rec.author) : ""}">☁</i>` : "";
+    const A = window.GPAuth, onSrv = !!(it.rec?.remote || it.rec?.srv), priv = !!it.rec?.priv;
+    const isPub = onSrv && !priv;
+    const share = A?.canEdit() && sec.upload && !child && it.rec && (!it.rec.remote || priv)
+      ? `<button data-act="share" class="${isPub ? "on" : ""}" title="${isPub ? "Umumiy (hamma ruxsatli foydalanuvchi ko'radi)" : "Umumiyga chiqarish — ruxsatli foydalanuvchilar ko'radi"}" aria-label="Umumiyga chiqarish">${icon.cloud}</button>` : "";
+    const cloud = onSrv ? `<i class="cloud-mark${priv ? " priv" : ""}" title="${priv ? "Shaxsiy: serverda, faqat sizning qurilmalaringizda" : "Umumiy qatlam (serverda)" + (it.rec.author ? " · " + esc(it.rec.author) : "")}">${priv ? "⟳" : "☁"}</i>` : "";
     const kids = it.children ? `<button data-act="kids" title="Ichki qatlamlar" aria-label="Ichki qatlamlarni yoyish" aria-expanded="${!collapsed.has(kidKey)}" class="${collapsed.has(kidKey) ? "" : "on"}">${icon.caret}</button>` : "";
     const tools = sec.radio ? "" : `<div class="i-tools">${kids}${share}
         ${it.extent ? `<button data-act="zoom" title="Qatlamga yaqinlashish" aria-label="Yaqinlashish">${icon.zoom}</button>` : ""}
         ${!child ? `<button data-act="opts" title="Shaffoflik va ma'lumot" aria-label="Sozlamalar" class="${opened.has(it.id) ? "on" : ""}">${icon.gear}</button>` : ""}
-        ${sec.upload && !child && (!it.rec?.remote || A?.canEdit()) ? `<button data-act="del" title="O'chirish" aria-label="O'chirish">${icon.del}</button>` : ""}</div>`;
+        ${sec.upload && !child && (!it.rec?.remote || A?.canEdit() || priv) ? `<button data-act="del" title="O'chirish" aria-label="O'chirish">${icon.del}</button>` : ""}</div>`;
     const more = !sec.radio && !child && opened.has(it.id) ? `<div class="opts">${it.meta ? `<div class="meta">${esc(it.meta)}</div>` : ""}
       ${it.adm ? `<div class="stylerow">
         <label>Rang <input type="color" value="${admSt[it.adm].color}" data-act="acolor" aria-label="Chiziq rangi"></label>
@@ -244,14 +245,15 @@
       return openDd(t, items, it.re.code, v => reproject(sec, it, v));
     }
     if (act === "share") {
-      if (it.rec.srv) return toast(`<b>${esc(it.title)}</b> allaqachon serverda saqlangan. Barcha ruxsatli foydalanuvchilar ko'radi.`);
+      if (it.rec.srv && !it.rec.priv) return toast(`<b>${esc(it.title)}</b> allaqachon umumiy. Barcha ruxsatli foydalanuvchilar ko'radi.`);
       t.disabled = true;
-      return window.GPAuth.share(it.rec).then(id => { it.rec.srv = id; it.rec.author = window.GPAuth.name(); saveRec(it.rec); render(); toast(`<b>${esc(it.title)}</b> serverga saqlandi. Endi ruxsatli foydalanuvchilar ham ko'radi.`); })
+      return window.GPAuth.share(it.rec).then(id => { it.rec.srv = id; it.rec.priv = false; it.rec.author = window.GPAuth.name(); saveRec(it.rec); render(); toast(`<b>${esc(it.title)}</b> serverga saqlandi. Endi ruxsatli foydalanuvchilar ham ko'radi.`); })
         .catch(e => { console.error(e); t.disabled = false; toast("Serverga saqlanmadi: " + esc(e.message || e), true); });
     }
     if (act === "del") {
-      const srv = it.rec?.srv && window.GPAuth?.canEdit() ? it.rec.srv : null;
-      const txt = srv ? `"${it.title}" umumiy qatlami serverdan ham o'chiriladi va boshqa foydalanuvchilarda ham yo'qoladi. Davom etilsinmi?`
+      const srv = it.rec?.srv && (window.GPAuth?.canEdit() || it.rec.priv) ? it.rec.srv : null;
+      const txt = srv && it.rec.priv ? `"${it.title}" qatlami serverdan va barcha qurilmalaringizdan o'chiriladi. Davom etilsinmi?`
+        : srv ? `"${it.title}" umumiy qatlami serverdan ham o'chiriladi va boshqa foydalanuvchilarda ham yo'qoladi. Davom etilsinmi?`
         : `"${it.title}" qatlami xaritadan va brauzer xotirasidan o'chirilsinmi?`;
       return dialog({ title: "Qatlamni o'chirish", text: txt, ok: "O'chirish", danger: true }).then(async yes => {
         if (!yes) return;
@@ -557,6 +559,9 @@
         if (n > 1 && n <= 80) field = r.splitBy;
       }
       Object.assign(rec, { gj: r.geojson, field, orig: canRe ? r.orig : null, fmt: r.fmt || "", points: !!r.points });
+    } else if (r.cog) {
+      Object.assign(rec, { cog: true, blob: r.blob, extent: r.extent, size: r.size, levels: r.levels });
+      crs.warn = crs.warn.concat(r.warn || []);
     } else {
       rec.blob = await new Promise(ok => r.canvas.toBlob(ok, "image/png"));
       Object.assign(rec, { extent: r.extent, size: r.size });
@@ -568,6 +573,8 @@
     render();
     if (item.extent && isFinite(item.extent[0])) map.getView().fit(item.extent, { padding: [40, 40, 40, 40], maxZoom: 18, duration: 500 });
     await saveRec(rec);
+    // Kirgan (ruxsatli) foydalanuvchida: boshqa qurilmalarda ham ko'rinishi uchun serverga shaxsiy nusxa
+    window.GPAuth?.autoSync?.(rec).then(ok => { if (ok) { saveRec(rec); render(); } });
     const w = [...crs.warn, ...(r.warn && r.kind === "vector" ? r.warn : [])];
     if (item.extent && isFinite(item.extent[0]) && !inUzRegion(item.extent)) w.push("qatlam O'zbekiston hududidan tashqariga tushdi — koordinata tizimini tekshiring");
     return { name: r.name, warn: w, item };
@@ -602,6 +609,22 @@
     } else {
       let code = rec.code;
       if (!proj4.defs(code)) code = CRS.register(rec.crsText).code;
+      if (rec.cog) {
+        // To'liq aniqlikdagi GeoTIFF/COG: WebGL plitkalar, faqat ko'rinayotgan qism o'qiladi
+        const source = new ol.source.GeoTIFF({ sources: [{ blob: rec.blob }], projection: code, convertToRGB: "auto", interpolate: true });
+        const layer = new ol.layer.WebGLTile({ zIndex: 10, source });
+        layer.set("title", rec.name);
+        source.on("change", () => { if (source.getState() === "error") toast(`<b>${esc(rec.name)}</b>: GeoTIFF ochilmadi — ${esc(source.getError()?.message || "noma'lum xato")}`, true); });
+        const mb = rec.blob.size / 1048576;
+        item = { id: ++uid, title: rec.name, layer, color: rec.color, extent: ol.proj.transformExtent(rec.extent, code, "EPSG:3857"), urls: [],
+          meta: `${rec.title} · ${(rec.size || []).join("×")} px · ${mb >= 1 ? mb.toFixed(0) + " MB" : "<1 MB"} · to'liq aniqlik${rec.levels > 1 ? ", " + rec.levels + " daraja" : ""}` };
+        item.rec = rec;
+        if (rec.canRe) item.re = { code: rec.code, title: rec.title };
+        item.layer.setVisible(rec.vis !== false);
+        item.layer.setOpacity(rec.op ?? 1);
+        map.addLayer(item.layer);
+        return item;
+      }
       const url = URL.createObjectURL(rec.blob);
       const layer = new ol.layer.Image({ zIndex: 10, source: new ol.source.ImageStatic({ url, imageExtent: rec.extent, projection: code, interpolate: true }) });
       layer.set("title", rec.name);

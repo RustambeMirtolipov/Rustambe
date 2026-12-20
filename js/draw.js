@@ -75,6 +75,7 @@
     try { localStorage.setItem("gp_drawings", s); } catch {}
     updateBtns();
     G.draw?.changed?.();
+    document.dispatchEvent(new Event("gp-draw-changed"));
   }
   function load(s) {
     restoring = true;
@@ -89,7 +90,7 @@
   last = snapshot();
   const undo = () => { if (!history.length) return; future.push(last); last = history.pop(); load(last); clearSel(); persist(); };
   const redo = () => { if (!future.length) return; history.push(last); last = future.pop(); load(last); clearSel(); persist(); };
-  const persist = () => { try { localStorage.setItem("gp_drawings", last); } catch {} updateBtns(); G.draw?.changed?.(); };
+  const persist = () => { try { localStorage.setItem("gp_drawings", last); } catch {} updateBtns(); G.draw?.changed?.(); document.dispatchEvent(new Event("gp-draw-changed")); };
 
   /* ---------- Asboblar ---------- */
   const TOOLS = [
@@ -353,5 +354,7 @@
   });
 
   updateBtns();
-  G.draw = { src, layer, stop, save, relabel, fmt, clean };
+  // Boshqa qurilmadan kelgan chizmalarni qo'yish (tarix tozalanadi)
+  const replace = s => { load(s); clearSel(); last = snapshot(); history = []; future = []; persist(); };
+  G.draw = { src, layer, stop, save, relabel, fmt, clean, replace, snapshot: () => last };
 }

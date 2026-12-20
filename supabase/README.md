@@ -28,6 +28,12 @@ Ularni `js/config.js` dagi `supabase: { url: "", key: "" }` ga yozing (yoki Clau
 ## 5. Birinchi kirish
 Saytda o'ng yuqoridagi **Kirish → Ro'yxatdan o'tish**. **Eng birinchi ro'yxatdan o'tgan foydalanuvchi avtomatik Administrator bo'ladi** — shuning uchun birinchi bo'lib o'zingiz o'ting. Emailga kelgan tasdiqlash havolasini bosing.
 
+## 2-qadam: barcha qurilmalarda ko'rish
+**SQL Editor → New query** ga `supabase/002_sync.sql` ni joylab **Run** bosing (bir marta). Shundan keyin ruxsati bor foydalanuvchida:
+- yuklagan qatlamlari (⟳ belgisi) va chizgan obyekt/poligonlari serverga avtomatik yoziladi;
+- boshqa kompyuter, planshet yoki telefonda shu email bilan kirganda hammasi ko'rinadi;
+- shaxsiy ma'lumotni faqat egasi ko'radi; ☁ (umumiyga chiqarish) — tahrirlovchi va admin.
+
 ## Rollar
 | Rol | Huquqi |
 |---|---|
