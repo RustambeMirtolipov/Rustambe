@@ -1,0 +1,214 @@
+/* Atribut jadvali (xarita ostida): vektor qatlam obyektlari, qidiruv, saralash, ekrandagilar filtri,
+   qatorni bosganda obyektga yaqinlashish, CSV va Excel eksport. */
+{
+  const G = window.geoportal, map = G.map, esc = G.esc, $ = id => document.getElementById(id);
+  const PAGE = 300;
+
+  const box = document.createElement("section");
+  box.id = "attr";
+  box.hidden = true;
+  box.setAttribute("aria-label", "Atribut jadvali");
+  box.innerHTML = `
+    <div id="atResize" title="Balandlikni o'zgartirish" aria-hidden="true"></div>
+    <div class="at-head">
+      <strong>Atribut jadvali</strong>
+      <button id="atLayer" class="dd-btn sm" type="button" aria-haspopup="listbox" title="Qatlamni tanlash"><span>Qatlam tanlang</span><svg viewBox="0 0 24 24" width="14" height="14"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>
+      <input id="atSearch" type="search" placeholder="Qidirish…" aria-label="Jadvaldan qidirish">
+      <label class="h-chk" title="Faqat xaritaning ko'rinib turgan qismidagi obyektlar"><input type="checkbox" id="atExtent"> Faqat ekrandagilar</label>
+      <span id="atCount" class="at-count"></span>
+      <span class="at-sp"></span>
+      <button class="btn ghost sm" type="button" data-at="csv" title="CSV (Excel'da ochiladi, ; ajratgich)">CSV</button>
+      <button class="btn ghost sm" type="button" data-at="xlsx" title="Excel (.xlsx)">Excel</button>
+      <button class="iconbtn sm" type="button" data-at="close" aria-label="Jadvalni yopish" title="Yopish">×</button>
+    </div>
+    <div class="at-body" id="atBody"><p class="at-empty">Qatlam tanlang.</p></div>`;
+  $("mapWrap").appendChild(box);
+
+  /* ---------- Vektor qatlamlar ro'yxati ---------- */
+  const featsOf = l => (l instanceof ol.layer.Group ? l.getLayers().getArray().flatMap(featsOf) : l.getSource?.()?.getFeatures?.() || []);
+  const layersOf = l => (l instanceof ol.layer.Group ? l.getLayers().getArray().flatMap(layersOf) : [l]);
+  function sources() {
+    const out = [];
+    const mine = G.draw?.layer;
+    if (mine) out.push({ key: "draw", title: "Chizmalar (mening)", group: "Chizmalar", layer: mine });
+    for (const sec of G.sections) {
+      for (const it of sec.items) {
+        if (sec.id === "admin") { if (it.adm !== "adm0") out.push({ key: "i" + it.id, title: it.title, group: sec.title, layer: it.layer }); continue; }
+        if (it.rec?.kind !== "vector") continue;
+        out.push({ key: "i" + it.id, title: it.title, group: sec.title, layer: it.layer });
+        (it.children || []).forEach(c => out.push({ key: "i" + c.id, title: "   " + c.title, group: sec.title, layer: c.layer }));
+      }
+    }
+    return out;
+  }
+
+  /* ---------- Holat ---------- */
+  let cur = null, feats = [], cols = [], rows = [], shown = PAGE, sortK = null, sortDir = 1, sel = null;
+  const calc = new WeakMap();
+  function geomVal(f) {
+    if (calc.has(f)) return calc.get(f);
+    const g = f.getGeometry(); let v = null;
+    if (g) {
+      const t = g.getType();
+      if (/Polygon/.test(t)) v = Math.abs(ol.sphere.getArea(g)) / 10000;
+      else if (/LineString/.test(t)) v = ol.sphere.getLength(g);
+    }
+    calc.set(f, v);
+    return v;
+  }
+  const GEO = { area: "Maydon, ga", len: "Uzunlik, m" };
+  let geoCol = null;
+
+  function load(s) {
+    cur = s; sel = null; sortK = null; shown = PAGE;
+    feats = featsOf(s.layer);
+    $("atLayer").querySelector("span").textContent = s.title.trim();
+    const keys = new Set();
+    for (const f of feats.slice(0, 3000)) for (const [k, v] of Object.entries(f.getProperties())) {
+      if (k === "geometry" || k.startsWith("__") || (v !== null && typeof v === "object")) continue;
+      keys.add(k);
+    }
+    cols = [...keys];
+    const t = feats[0]?.getGeometry()?.getType() || "";
+    geoCol = /Polygon/.test(t) ? GEO.area : /LineString/.test(t) ? GEO.len : null;
+    // Atributda allaqachon bor bo'lsa (yoki chizmalar) — qayta qo'shilmaydi
+    if (s.key === "draw" || cols.includes(geoCol)) geoCol = null;
+    refresh();
+  }
+  const val = (f, k) => (k === geoCol ? geomVal(f) : f.get(k));
+  const shownVal = (f, k) => {
+    const v = val(f, k);
+    if (v == null) return "";
+    if (k === geoCol) return k === GEO.area ? v.toFixed(4) : v.toFixed(2);
+    return String(v);
+  };
+  function refresh() {
+    if (!cur) return;
+    const q = $("atSearch").value.trim().toLowerCase();
+    let r = feats;
+    if ($("atExtent").checked) {
+      const ext = map.getView().calculateExtent(map.getSize());
+      r = r.filter(f => f.getGeometry() && ol.extent.intersects(ext, f.getGeometry().getExtent()) && f.getGeometry().intersectsExtent(ext));
+    }
+    if (q) r = r.filter(f => cols.some(k => String(f.get(k) ?? "").toLowerCase().includes(q)));
+    if (sortK) {
+      const num = r.every(f => { const v = val(f, sortK); return v == null || v === "" || isFinite(v); });
+      r = [...r].sort((a, b) => {
+        const x = val(a, sortK), y = val(b, sortK);
+        if (x == null || x === "") return 1; if (y == null || y === "") return -1;
+        return (num ? x - y : String(x).localeCompare(String(y), "uz", { numeric: true })) * sortDir;
+      });
+    }
+    rows = r;
+    draw();
+  }
+  function draw() {
+    const all = geoCol ? [...cols, geoCol] : cols;
+    $("atCount").textContent = `${rows.length} / ${feats.length} obyekt`;
+    if (!feats.length) { $("atBody").innerHTML = `<p class="at-empty">Bu qatlamda obyekt yo'q${cur?.key?.startsWith("i") ? " (yoki hali yuklanmagan — qatlamni yoqing)" : ""}.</p>`; return; }
+    const head = `<tr><th class="n">№</th>${all.map(k => `<th data-k="${esc(k)}" class="${sortK === k ? (sortDir > 0 ? "asc" : "desc") : ""}" title="Saralash">${esc(k)}</th>`).join("")}</tr>`;
+    const body = rows.slice(0, shown).map((f, i) => `<tr data-i="${i}" class="${f === sel ? "sel" : ""}"><td class="n">${i + 1}</td>${all.map(k => `<td>${esc(shownVal(f, k))}</td>`).join("")}</tr>`).join("");
+    const more = rows.length > shown ? `<button class="btn ghost sm at-more" type="button" data-at="more">Yana ko'rsatish (${Math.min(PAGE, rows.length - shown)} ta; jami ${rows.length})</button>` : "";
+    $("atBody").innerHTML = `<table><thead>${head}</thead><tbody>${body}</tbody></table>${more}`;
+  }
+
+  /* ---------- Tanlangan obyekt ---------- */
+  const hl = new ol.layer.Vector({ source: new ol.source.Vector(), zIndex: 65, style: [
+    new ol.style.Style({ stroke: new ol.style.Stroke({ color: "#fff", width: 6 }) }),
+    new ol.style.Style({ stroke: new ol.style.Stroke({ color: "#e0115f", width: 3 }), fill: new ol.style.Fill({ color: "rgba(224,17,95,.18)" }),
+      image: new ol.style.Circle({ radius: 8, fill: new ol.style.Fill({ color: "#e0115f" }), stroke: new ol.style.Stroke({ color: "#fff", width: 2 }) }) })
+  ] });
+  map.addLayer(hl);
+  function select(f, zoom) {
+    sel = f;
+    hl.getSource().clear();
+    if (f?.getGeometry()) {
+      hl.getSource().addFeature(new ol.Feature(f.getGeometry().clone()));
+      if (zoom) map.getView().fit(f.getGeometry().getExtent(), { padding: [60, 60, 60 + box.offsetHeight, 60], maxZoom: 18, duration: 400 });
+    }
+    $("atBody").querySelectorAll("tr.sel").forEach(r => r.classList.remove("sel"));
+    const i = rows.indexOf(f);
+    if (i >= 0) {
+      if (i >= shown) { shown = Math.ceil((i + 1) / PAGE) * PAGE; draw(); }
+      const tr = $("atBody").querySelector(`tr[data-i="${i}"]`);
+      tr?.classList.add("sel"); tr?.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  box.addEventListener("click", e => {
+    const th = e.target.closest("th[data-k]");
+    if (th) { const k = th.dataset.k; sortDir = sortK === k ? -sortDir : 1; sortK = k; return refresh(); }
+    const tr = e.target.closest("tr[data-i]");
+    if (tr) return select(rows[+tr.dataset.i], true);
+    const a = e.target.closest("[data-at]")?.dataset.at;
+    if (a === "close") return close();
+    if (a === "more") { shown += PAGE; return draw(); }
+    if (a === "csv" || a === "xlsx") return exportRows(a);
+  });
+  $("atLayer").addEventListener("click", () => pick());
+  let tq; $("atSearch").addEventListener("input", () => { clearTimeout(tq); tq = setTimeout(() => { shown = PAGE; refresh(); }, 200); });
+  $("atExtent").addEventListener("change", () => { shown = PAGE; refresh(); });
+  map.on("moveend", () => { if (!box.hidden && $("atExtent").checked) refresh(); });
+  // Xaritada obyekt bosilsa — jadvalda belgilanadi
+  map.on("singleclick", e => {
+    if (box.hidden || !cur || G.busy) return;
+    const ls = new Set(layersOf(cur.layer));
+    const f = map.forEachFeatureAtPixel(e.pixel, f => f, { layerFilter: l => ls.has(l), hitTolerance: 4 });
+    if (f) select(f, false);
+  });
+
+  function pick() {
+    const list = sources();
+    if (!list.length) return G.toast("Vektor qatlam yo'q. Avval .shp, DXF, KML yoki boshqa vektor fayl yuklang.", true);
+    G.openDd($("atLayer"), list.map(s => ({ value: s.key, label: s.title, group: s.group })), cur?.key, v => load(list.find(s => s.key === v)));
+  }
+
+  /* ---------- Eksport ---------- */
+  const fname = () => (cur.title.trim().replace(/[\\/:*?"<>|]+/g, "_") || "jadval");
+  function download(name, blob) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  async function exportRows(kind) {
+    if (!cur || !rows.length) return G.toast("Eksport qilinadigan qator yo'q", true);
+    const all = geoCol ? [...cols, geoCol] : cols;
+    const aoa = [["№", ...all], ...rows.map((f, i) => [i + 1, ...all.map(k => { const v = val(f, k); return k === geoCol && v != null ? +shownVal(f, k) : v ?? ""; })])];
+    if (kind === "csv") {
+      const q = v => { const s = String(v ?? ""); return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+      return download(fname() + ".csv", new Blob(["\ufeff" + aoa.map(r => r.map(q).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    }
+    try {
+      if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"); }
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), "Atributlar");
+      download(fname() + ".xlsx", new Blob([XLSX.write(wb, { bookType: "xlsx", type: "array" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    } catch (e) { G.toast("Excel yaratilmadi: " + esc(e.message || e), true); }
+  }
+
+  /* ---------- Ochish / yopish, balandlik ---------- */
+  let h = +localStorage.getItem("gp_attrH") || 260;
+  const setH = v => { h = Math.max(140, Math.min(innerHeight * 0.7, v)); document.documentElement.style.setProperty("--attr-h", h + "px"); };
+  setH(h);
+  $("atResize").addEventListener("pointerdown", e => {
+    e.preventDefault();
+    const y0 = e.clientY, h0 = h;
+    const mv = ev => setH(h0 + (y0 - ev.clientY));
+    const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); localStorage.setItem("gp_attrH", String(Math.round(h))); };
+    addEventListener("pointermove", mv); addEventListener("pointerup", up);
+  });
+  function open(item) {
+    box.hidden = false;
+    document.body.classList.add("attr-open");
+    document.querySelector('[data-mt="table"]')?.setAttribute("aria-pressed", "true");
+    const list = sources();
+    const s = item ? list.find(x => x.key === "i" + item.id) : (cur && list.find(x => x.key === cur.key));
+    if (s) load(s);
+    else if (!cur) pick();
+  }
+  function close() {
+    box.hidden = true; hl.getSource().clear(); sel = null;
+    document.body.classList.remove("attr-open");
+    document.querySelector('[data-mt="table"]')?.setAttribute("aria-pressed", "false");
+  }
+  window.GPTable = { open: it => (box.hidden || it ? open(it) : close()), close };
+}

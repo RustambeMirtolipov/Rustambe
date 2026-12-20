@@ -160,6 +160,7 @@
     caret: '<svg class="g-caret" viewBox="0 0 24 24" width="18" height="18"><path d="m7 9 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
     gear: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
     cloud: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 19a5 5 0 0 1-.6-10A6.5 6.5 0 0 1 19 9.5a4.8 4.8 0 0 1-1 9.5H7Zm5-10-4 4h3v4h2v-4h3l-4-4Z" fill="currentColor"/></svg>',
+    table: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 5h16v14H4Z M4 10h16M4 14.5h16M10 5v14" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>',
     plus: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2"/></svg>'
   };
 
@@ -175,6 +176,7 @@
     const cloud = onSrv ? `<i class="cloud-mark${priv ? " priv" : ""}" title="${priv ? "Shaxsiy: serverda, faqat sizning qurilmalaringizda" : "Umumiy qatlam (serverda)" + (it.rec.author ? " · " + esc(it.rec.author) : "")}">${priv ? "⟳" : "☁"}</i>` : "";
     const kids = it.children ? `<button data-act="kids" title="Ichki qatlamlar" aria-label="Ichki qatlamlarni yoyish" aria-expanded="${!collapsed.has(kidKey)}" class="${collapsed.has(kidKey) ? "" : "on"}">${icon.caret}</button>` : "";
     const tools = sec.radio ? "" : `<div class="i-tools">${kids}${share}
+        ${(it.rec?.kind === "vector" || /^adm[123]$/.test(it.adm || "") || (child && it.layer instanceof ol.layer.Vector)) ? `<button data-act="table" title="Atribut jadvali" aria-label="Atribut jadvali">${icon.table}</button>` : ""}
         ${it.extent ? `<button data-act="zoom" title="Qatlamga yaqinlashish" aria-label="Yaqinlashish">${icon.zoom}</button>` : ""}
         ${!child ? `<button data-act="opts" title="Shaffoflik va ma'lumot" aria-label="Sozlamalar" class="${opened.has(it.id) ? "on" : ""}">${icon.gear}</button>` : ""}
         ${sec.upload && !child && !ws && (!it.rec?.remote || A?.canEdit()) ? `<button data-act="del" title="O'chirish" aria-label="O'chirish">${icon.del}</button>` : ""}</div>`;
@@ -237,6 +239,7 @@
     if (!row) return;
     const { sec, it } = findItem(row.dataset.sec, +row.dataset.id || row.dataset.id);
     if (act === "kids") return toggleKey("kids:" + it.id);
+    if (act === "table") return window.GPTable?.open(it);
     if (act === "areset") return setAdm(it, { ...ADM_DEF[it.adm] }, true);
     if (act === "opts") { opened.has(it.id) ? opened.delete(it.id) : opened.add(it.id); return render(); }
     if (act === "zoom" && it.extent) map.getView().fit(it.extent, { padding: [40, 40, 40, 40], maxZoom: 19, duration: 400 });

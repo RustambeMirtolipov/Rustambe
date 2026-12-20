@@ -323,6 +323,7 @@
     if (t.cmd) return cmd(id);
     const was = active;
     stop();
+    G.measure?.stop?.();
     if (was === id) return; // qayta bosilsa — o'chadi
     if (id === "ngon") {
       const v = await G.dialog({ title: "Ko'pburchak", text: "Tomonlar soni (3–24):", input: true, type: "number", value: String(ngonSides) });
