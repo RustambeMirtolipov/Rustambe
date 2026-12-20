@@ -34,6 +34,22 @@
     f.set("__label", f.get("Turi") === "Matn" ? f.get("Nomi") : num ? `№${num}${f.get("Nomi") ? " " + f.get("Nomi") : ""}\n${m.Maydon || m.Uzunlik || ""}` : (m.Maydon ? `${m.Maydon}\n${m.Perimetr}` : m.Uzunlik || ""));
   }
   const labelOn = { v: true };
+  // Poligon ichiga sig'adigan yozuv: to'g'ri to'rtburchakka yaqin o'lchamlar maydon va perimetrdan, eni gorizontal ekstentdan
+  const mctx = document.createElement("canvas").getContext("2d");
+  const FONT = px => `600 ${px}px "Red Hat Text",sans-serif`;
+  function fitLabel(f, lab, r) {
+    const g = f.getGeometry(), A = Math.abs(g.getArea()) / (r * r);
+    const P = new ol.geom.LineString(g.getLinearRing(0).getCoordinates()).getLength() / r, e = g.getExtent();
+    const sp = P / 2, d = Math.sqrt(Math.max(0, sp * sp - 4 * A)), short = (sp - d) / 2, long = (sp + d) / 2;
+    const W = Math.min(long, ol.extent.getWidth(e) / r) * 0.88, H = Math.min(short, ol.extent.getHeight(e) / r) * 0.88;
+    const size = (txt, px) => { mctx.font = FONT(px); const ls = String(txt).split("\n"); return [Math.max(...ls.map(l => mctx.measureText(l).width)) + 4, ls.length * px * 1.2]; };
+    let [w, h] = size(lab, 12);
+    if (w <= W && h <= H) return { text: lab, font: FONT(12) };
+    const num = `№${f.get("№")}`;
+    [w, h] = size(num, 12);
+    const k = Math.min(1, W / w, H / h), px = Math.floor(12 * k * 2) / 2;
+    return px >= 8 ? { text: num, font: FONT(px) } : null;
+  }
   const rgba = (hex, a) => { const h = String(hex).replace("#", "").slice(0, 6), n = parseInt(h.length === 3 ? h.replace(/./g, "$&$&") : h, 16) || 0; return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
   const style = (f, res) => {
     const t = f.getGeometry().getType(), sel = selected.has(f) && !f.get("__pv");
@@ -44,13 +60,20 @@
     const out = [new ol.style.Style({
       stroke: new ol.style.Stroke({ color: col, width: sel ? 3.5 : f.get("__sw") || 2.5 }),
       fill: new ol.style.Fill({ color: rgba(fillCol, op) }),
-      image: f.get("Turi") === "Matn" ? undefined : new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: col }), stroke: new ol.style.Stroke({ color: "#fff", width: 1.5 }) })
+      image: f.get("Turi") === "Matn" ? undefined : new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: col }), stroke: new ol.style.Stroke({ color: "#fff", width: 1.5 }) }),
+      declutterMode: "none"
     })];
-    const lab = f.get("__label");
+    let lab = f.get("__label"), font = '600 12px "Red Hat Text",sans-serif';
+    // Yozuv poligondan katta bo'lmaydi: sig'masa — avval faqat "№N", keyin shrift kichrayadi (8 px gacha), baribir sig'masa — yozuvsiz.
+    // Ustma-ust tushgan yozuvlar qatlam darajasida yashiriladi (declutter).
+    if (t === "Polygon" && lab && f.get("№") && !sel) {
+      const fit = fitLabel(f, lab, res ?? map.getView().getResolution());
+      lab = fit && fit.text; font = fit && fit.font;
+    }
     if (lab && (labelOn.v || f.get("Turi") === "Matn")) out.push(new ol.style.Style({
       geometry: t === "Polygon" ? f.getGeometry().getInteriorPoint() : undefined,
       text: new ol.style.Text({
-        text: lab, font: f.get("Turi") === "Matn" ? '700 15px "Red Hat Text",sans-serif' : '600 12px "Red Hat Text",sans-serif',
+        text: lab, font: f.get("Turi") === "Matn" ? '700 15px "Red Hat Text",sans-serif' : font,
         placement: t === "LineString" ? "line" : "point", overflow: true, textBaseline: t === "Point" && f.get("Turi") !== "Matn" ? "bottom" : "middle", offsetY: t === "Point" && f.get("Turi") !== "Matn" ? -10 : 0,
         fill: new ol.style.Fill({ color: "#fff" }), stroke: new ol.style.Stroke({ color: "#0b1f4b", width: 3.5 })
       })
@@ -58,11 +81,12 @@
     // Tanlangan obyekt tugunlari
     if (sel && t !== "Point") out.push(new ol.style.Style({
       image: new ol.style.RegularShape({ points: 4, radius: 5, angle: Math.PI / 4, fill: new ol.style.Fill({ color: "#fff" }), stroke: new ol.style.Stroke({ color: "#00c2ff", width: 2 }) }),
-      geometry: g => new ol.geom.MultiPoint(t === "Polygon" ? g.getGeometry().getCoordinates()[0] : g.getGeometry().getCoordinates())
+      geometry: g => new ol.geom.MultiPoint(t === "Polygon" ? g.getGeometry().getCoordinates()[0] : g.getGeometry().getCoordinates()),
+      declutterMode: "none"
     }));
     return out;
   };
-  const layer = new ol.layer.Vector({ source: src, style, zIndex: 45 });
+  const layer = new ol.layer.Vector({ source: src, style, zIndex: 45, declutter: true });
   layer.set("title", "Chizmalar");
   map.addLayer(layer);
 
