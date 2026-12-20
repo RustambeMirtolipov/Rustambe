@@ -264,7 +264,7 @@
     if (!sec) return;
     for (const it of sec.items.filter(i => i.rec?.ws)) G.map.removeLayer(it.layer);
     sec.items = sec.items.filter(i => !i.rec?.ws);
-    for (const row of q.data || []) {
+    for (const row of Array.isArray(q.data) ? q.data : []) {
       const feats = G.draw.fmt.readFeatures(row.drawings || { type: "FeatureCollection", features: [] });
       if (!feats.length) continue;
       feats.forEach(G.draw.relabel);
