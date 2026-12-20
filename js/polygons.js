@@ -145,13 +145,7 @@
     if (a === "zoom" && f) return map.getView().fit(f.getGeometry().getExtent(), { padding: [60, 60, 60, 60], maxZoom: 19, duration: 400 });
     if (a === "del" && f && !document.body.classList.contains("can-draw")) return G.toast("Poligonni o'chirish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
     if (a === "del" && f) { G.dialog({ title: "Poligonni o'chirish", text: `№${f.get("№")} poligon o'chirilsinmi?`, ok: "O'chirish", danger: true }).then(yes => { if (yes) { src.removeFeature(f); D.save(); } }); return; }
-    if (a === "delsel") {
-      if (!document.body.classList.contains("can-draw")) return G.toast("Poligonni o'chirish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
-      const fs = polys().filter(p => checked.has(ol.util.getUid(p)));
-      if (!fs.length) return;
-      return G.dialog({ title: "Poligonlarni o'chirish", text: `Belgilangan ${fs.length} ta poligon (${fs.map(p => "№" + p.get("№")).slice(0, 12).join(", ")}${fs.length > 12 ? "…" : ""}) o'chirilsinmi? Ctrl+Z bilan qaytarish mumkin.`, ok: `O'chirish (${fs.length})`, danger: true })
-        .then(yes => { if (!yes) return; fs.forEach(p => { src.removeFeature(p); checked.delete(ol.util.getUid(p)); }); D.save(); G.toast(`${fs.length} ta poligon o'chirildi. Qaytarish: Ctrl+Z`); });
-    }
+    if (a === "delsel") return delChecked(true);
     if (a === "kml" || a === "shp" || a === "xlsx") return exportSel(a);
   });
   wrap.addEventListener("change", e => {
@@ -160,6 +154,17 @@
     if (a === "all") { polys().forEach(f => t.checked ? checked.add(ol.util.getUid(f)) : checked.delete(ol.util.getUid(f))); render(); }
   });
   wrap.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && /toggle|pts/.test(e.target.dataset.pact)) { e.preventDefault(); e.target.click(); } });
+
+  // Ro'yxatda belgilanganlarni o'chirish (tugma yoki Delete tugmasi)
+  function delChecked(ask) {
+    if (!document.body.classList.contains("can-draw")) return G.toast("Poligonni o'chirish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
+    const fs = polys().filter(p => checked.has(ol.util.getUid(p)));
+    if (!fs.length) return;
+    const go = () => { fs.forEach(p => { src.removeFeature(p); checked.delete(ol.util.getUid(p)); }); D.save(); G.toast(`${fs.length} ta poligon o'chirildi. Qaytarish: Ctrl+Z`); };
+    if (!ask) return go();
+    G.dialog({ title: "Poligonlarni o'chirish", text: `Belgilangan ${fs.length} ta poligon o'chirilsinmi? Ctrl+Z bilan qaytarish mumkin.`, ok: `O'chirish (${fs.length})`, danger: true }).then(yes => yes && go());
+  }
+  G.polyDeleteChecked = () => delChecked(false);
 
   /* ---------- Eksport ---------- */
   function download(name, data, type) {
