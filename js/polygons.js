@@ -131,7 +131,7 @@
         ${list.length ? `<div class="pl-bar">
           <label class="h-chk"><input type="checkbox" data-pact="all" ${allOn ? "checked" : ""}> Hammasi</label>
           <span class="pl-sel">${sel ? `${sel} ta belgilangan` : "belgilanmasa — hammasi"}</span>
-          <span class="pl-acts"><button class="pl-ic pl-col" data-pact="recolor" title="Rang: ${sel ? "belgilanganlarni" : "hammasini"} bir xil yoki tasodifiy rangga bo'yash" aria-label="Poligonlar rangi">${IPAL}</button>
+          <span class="pl-acts"><button class="pl-ic pl-col" data-pact="recolor" title="Rang va shaffoflik: ${sel ? "belgilanganlar" : "hammasi"}" aria-label="Poligonlar rangi">${IPAL}</button>
           ${sel ? `<button class="pl-ic pl-del" data-pact="delsel" title="Belgilangan ${sel} ta poligonni o'chirish" aria-label="Belgilangan ${sel} ta poligonni o'chirish">${IDEL}<b>${sel}</b></button>` : ""}</span></div>
           <div class="pl-exp"><button data-pact="kml">.kml</button><button data-pact="shp">.shp</button><button data-pact="xlsx">Excel</button></div>
           <div class="pl-list">${rows}</div>`
@@ -180,28 +180,44 @@
     D.layer.changed(); D.save();
     G.toast(`${fs.length} ta poligon rangi o'zgartirildi. Qaytarish: Ctrl+Z`);
   }
+  // Ixcham oyna: rang tanlash (ko'rinadigan), tasodifiy/palitra va zalivka shaffofligi
+  const pop = document.createElement("div");
+  pop.id = "plPop"; pop.hidden = true; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Poligonlar rangi va shaffofligi");
+  document.body.appendChild(pop);
+  let popFs = [], popBtn = null, opT = null;
+  const closePop = () => { pop.hidden = true; popBtn = null; };
   function recolorMenu(btn) {
     if (!document.body.classList.contains("can-draw")) return G.toast("Rangni o'zgartirish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
-    const all = polys(), fs = all.some(f => checked.has(ol.util.getUid(f))) ? all.filter(f => checked.has(ol.util.getUid(f))) : all;
-    if (!fs.length) return;
-    const who = fs.length === all.length ? `hammasi, ${fs.length} ta` : `${fs.length} ta belgilangan`;
-    G.openDd(btn, [
-      { group: `Rang (${who})`, value: "one", label: "Bir xil rang…" },
-      { group: `Rang (${who})`, value: "rand", label: "Tasodifiy ranglar" },
-      { group: `Rang (${who})`, value: "pal", label: "Palitra tartibida (№ bo'yicha)" }
-    ], null, v => {
-      if (v === "rand") return recolor(fs, randColor);
-      if (v === "pal") return recolor(fs, f => PALETTE[((f.get("№") || 1) - 1) % PALETTE.length]);
-      if (v === "one") {
-        const inp = Object.assign(document.createElement("input"), { type: "color", value: (fs[0].get("__stroke") || fs[0].get("__color") || "#e0115f").slice(0, 7) });
-        inp.style.cssText = "position:fixed;left:-99px;top:0;opacity:0";
-        document.body.appendChild(inp);
-        inp.addEventListener("change", () => { recolor(fs, () => inp.value); inp.remove(); }, { once: true });
-        inp.addEventListener("blur", () => setTimeout(() => inp.remove(), 500), { once: true });
-        inp.click();
-      }
-    });
+    if (!pop.hidden && popBtn === btn) return closePop();
+    const all = polys(); popFs = all.some(f => checked.has(ol.util.getUid(f))) ? all.filter(f => checked.has(ol.util.getUid(f))) : all;
+    if (!popFs.length) return;
+    const f0 = popFs[0], col = (f0.get("__stroke") || f0.get("__color") || "#e0115f").slice(0, 7), op = Math.round((f0.get("__fillOp") ?? 0.2) * 100);
+    pop.innerHTML = `<div class="pp-h">${popFs.length === all.length ? `Hammasi · ${popFs.length} ta` : `Belgilangan · ${popFs.length} ta`}<button type="button" data-pp="x" aria-label="Yopish" title="Yopish">×</button></div>
+      <div class="pp-r"><label>Rang <input type="color" value="${col}" data-pp="col"></label><button type="button" data-pp="one" class="pp-ok">Qo'llash</button></div>
+      <div class="pp-r"><button type="button" data-pp="rand">Tasodifiy</button><button type="button" data-pp="pal">Palitra</button></div>
+      <div class="pp-r"><label class="pp-op">Zichlik <input type="range" min="0" max="100" step="5" value="${op}" data-pp="op"><output>${op}%</output></label></div>`;
+    pop.hidden = false; popBtn = btn;
+    const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + "px";
+    pop.style.top = (r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - h - 6) : r.bottom + 6) + "px";
   }
+  pop.addEventListener("click", e => {
+    const a = e.target.closest("[data-pp]")?.dataset.pp;
+    if (a === "x") return closePop();
+    if (a === "rand") recolor(popFs, randColor);
+    if (a === "pal") recolor(popFs, f => PALETTE[((f.get("№") || 1) - 1) % PALETTE.length]);
+    if (a === "one") recolor(popFs, () => pop.querySelector("[data-pp=col]").value);
+  });
+  pop.addEventListener("input", e => {
+    if (e.target.dataset.pp !== "op") return;
+    const v = +e.target.value / 100;
+    e.target.nextElementSibling.textContent = e.target.value + "%";
+    popFs.forEach(f => f.set("__fillOp", v, true)); D.layer.changed();
+    clearTimeout(opT); opT = setTimeout(() => D.save(), 400);
+  });
+  document.addEventListener("pointerdown", e => { if (!pop.hidden && !pop.contains(e.target) && !popBtn?.contains(e.target)) closePop(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !pop.hidden) closePop(); });
+
 
   /* ---------- Eksport ---------- */
   function download(name, data, type) {

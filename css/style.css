@@ -440,3 +440,15 @@ body:not(.can-draw) .pl-del,body:not(.can-draw) .pl-col{display:none}
 .stylerow.vstyle .linkbtn{order:3}
 .stylerow.vstyle label:has(input[type=color]){order:1}
 .stylerow.vstyle{grid-template-columns:auto auto;justify-content:start}
+#plPop{position:fixed;z-index:60;width:212px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.35);padding:8px 10px;font-size:12.5px}
+#plPop[hidden]{display:none}
+#plPop .pp-h{display:flex;align-items:center;justify-content:space-between;font-weight:700;color:var(--muted);margin-bottom:6px}
+#plPop .pp-h button{border:0;background:none;color:inherit;font-size:18px;line-height:1;cursor:pointer;padding:0 2px}
+#plPop .pp-r{display:flex;align-items:center;gap:6px;margin:6px 0}
+#plPop label{display:flex;align-items:center;gap:6px;flex:1;font-weight:600}
+#plPop input[type=color]{width:34px;height:24px;padding:0;border:1px solid var(--line);border-radius:5px;background:none;cursor:pointer}
+#plPop .pp-r>button{flex:1;height:26px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;font:600 12px "Red Hat Text",system-ui,sans-serif;cursor:pointer}
+#plPop .pp-r>button:hover{border-color:var(--accent)}
+#plPop .pp-r>button.pp-ok{background:var(--accent);border-color:var(--accent);color:#fff}
+#plPop .pp-op input{flex:1;min-width:0;accent-color:var(--accent)}
+#plPop output{min-width:32px;text-align:right;font-weight:600}
