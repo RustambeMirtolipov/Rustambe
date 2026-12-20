@@ -31,17 +31,19 @@
     const keep = { Turi: f.get("Turi"), Nomi: f.get("Nomi") };
     f.setProperties({ ...keep, ...m }, true);
     const num = f.get("№");
-    f.set("__label", f.get("Turi") === "Matn" ? f.get("Nomi") : num ? `№${num}\n${m.Maydon}` : (m.Maydon ? `${m.Maydon}\n${m.Perimetr}` : m.Uzunlik || ""));
+    f.set("__label", f.get("Turi") === "Matn" ? f.get("Nomi") : num ? `№${num}${f.get("Nomi") ? " " + f.get("Nomi") : ""}\n${m.Maydon || m.Uzunlik || ""}` : (m.Maydon ? `${m.Maydon}\n${m.Perimetr}` : m.Uzunlik || ""));
   }
   const labelOn = { v: true };
+  const rgba = (hex, a) => { const h = String(hex).replace("#", "").slice(0, 6), n = parseInt(h.length === 3 ? h.replace(/./g, "$&$&") : h, 16) || 0; return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
   const style = (f, res) => {
-    const t = f.getGeometry().getType(), sel = selected.has(f);
-    const col = sel ? "#00c2ff" : f.get("__color") || PINK;
+    const t = f.getGeometry().getType(), sel = selected.has(f) && !f.get("__pv");
+    const col = sel ? "#00c2ff" : f.get("__stroke") || f.get("__color") || PINK;
+    const fillCol = sel ? col : f.get("__fill") || f.get("__color") || PINK, op = f.get("__fillOp") ?? 0.2;
     if (f.get("__dim") != null && t === "LineString") return dimStyle(f, res ?? map.getView().getResolution(), col);
     const lw = f.get("№") ? 2.5 : 2.5;
     const out = [new ol.style.Style({
-      stroke: new ol.style.Stroke({ color: col, width: sel ? 3.5 : 2.5 }),
-      fill: new ol.style.Fill({ color: col + "33" }),
+      stroke: new ol.style.Stroke({ color: col, width: sel ? 3.5 : f.get("__sw") || 2.5 }),
+      fill: new ol.style.Fill({ color: rgba(fillCol, op) }),
       image: f.get("Turi") === "Matn" ? undefined : new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: col }), stroke: new ol.style.Stroke({ color: "#fff", width: 1.5 }) })
     })];
     const lab = f.get("__label");
@@ -66,7 +68,9 @@
 
   /* ---------- Saqlash va bekor qilish ---------- */
   const fmt = new ol.format.GeoJSON({ dataProjection: "EPSG:4326", featureProjection: "EPSG:3857" });
-  const clean = () => src.getFeatures().map(f => { const c = f.clone(); Object.keys(c.getProperties()).forEach(k => k.startsWith("__") && k !== "__color" && k !== "__dim" && c.unset(k, true)); return c; });
+  // Saqlanadigan uslub xossalari: umumiy rang, chegara/zalivka ranglari, shaffoflik, qalinlik, o'lcham siljishi
+  const KEEP = new Set(["__color", "__dim", "__stroke", "__fill", "__fillOp", "__sw"]);
+  const clean = () => src.getFeatures().map(f => { const c = f.clone(); Object.keys(c.getProperties()).forEach(k => k.startsWith("__") && !KEEP.has(k) && c.unset(k, true)); return c; });
   const snapshot = () => fmt.writeFeatures(clean());
   let history = [], future = [], restoring = false;
   function save(push = true) {
@@ -78,10 +82,15 @@
     G.draw?.changed?.();
     document.dispatchEvent(new Event("gp-draw-changed"));
   }
+  // Bir xil obyekt (turi, raqami, nomi va koordinatalari teng) ikki marta bo'lmasin — sinxron dublikatlari
+  const featKey = f => { const g = f.getGeometry(); return g ? [g.getType(), f.get("№") ?? "", f.get("Nomi") ?? "", JSON.stringify(g.getCoordinates(), (k, v) => typeof v === "number" ? Math.round(v * 100) : v)].join("|") : ""; };
+  function dedupe(fs) { const seen = new Set(); return fs.filter(f => { const k = featKey(f); if (seen.has(k)) return false; seen.add(k); return true; }); }
+  let dupes = 0;
   function load(s) {
     restoring = true;
     src.clear();
-    const fs = fmt.readFeatures(s || '{"type":"FeatureCollection","features":[]}');
+    const all = fmt.readFeatures(s || '{"type":"FeatureCollection","features":[]}'), fs = dedupe(all);
+    dupes += all.length - fs.length;
     fs.forEach(relabel);
     src.addFeatures(fs);
     restoring = false;
@@ -89,6 +98,7 @@
   let last = null;
   try { load(localStorage.getItem("gp_drawings")); } catch {}
   last = snapshot();
+  if (dupes) { try { localStorage.setItem("gp_drawings", last); } catch {} }
   const undo = () => { if (!history.length) return; future.push(last); last = history.pop(); load(last); clearSel(); persist(); };
   const redo = () => { if (!future.length) return; history.push(last); last = future.pop(); load(last); clearSel(); persist(); };
   const persist = () => { try { localStorage.setItem("gp_drawings", last); } catch {} updateBtns(); G.draw?.changed?.(); document.dispatchEvent(new Event("gp-draw-changed")); };
@@ -167,11 +177,23 @@
     selected.forEach(f => { if (!src.hasFeature(f)) selected.delete(f); });
     const n = selected.size;
     chip.hidden = !n || !document.body.classList.contains("can-draw");
-    if (n) chip.innerHTML = `<b>${n} ta tanlandi</b><button type="button" data-sc="del" class="sc-del">O'chirish</button><button type="button" data-sc="none">Bekor</button>`;
+    if (n) {
+      const types = new Set([...selected].map(f => f.getGeometry().getType())), poly = types.has("Polygon"), lin = poly || types.has("LineString");
+      const B = (a, t, ttl) => `<button type="button" data-sc="${a}" title="${ttl}">${t}</button>`;
+      chip.innerHTML = `<b>${n} ta tanlandi</b>`
+        + (G.polyExport && poly ? B("shp", ".shp", "Tanlangan poligon(lar)ni Shapefile (.shp, zip) qilib yuklab olish") : "")
+        + (G.objTools && lin ? B("cat", "Katalog", "Burilish nuqtalari katalogi: X, Y, tomon uzunligi, direksion burchak (Excel yoki PDF)") : "")
+        + (G.objTools ? B("buf", "Bufer", "Tanlangan obyekt atrofida belgilangan masofada bufer zona (poligon) yasash") : "")
+        + (G.objTools ? B("attr", "Atribut", "Nomi, egasi, kadastr raqami, izoh") : "")
+        + (G.objTools && types.size && !(types.size === 1 && types.has("Point")) ? B("style", "Rang", "Chegara va zalivka rangini alohida o'zgartirish") : "")
+        + `<button type="button" data-sc="del" class="sc-del">O'chirish</button><button type="button" data-sc="none">Bekor</button>`;
+    }
   }
   chip.addEventListener("click", e => {
     const a = e.target.closest("[data-sc]")?.dataset.sc;
     if (a === "none") { selected.clear(); layer.changed(); selChanged(); }
+    if (a && G.objTools?.[a]) G.objTools[a]([...selected]);
+    if (a === "shp") G.polyExport([...selected].filter(f => f.getGeometry().getType() === "Polygon"), "shp");
     if (a === "del") { const n = selected.size; selected.forEach(f => src.hasFeature(f) && src.removeFeature(f)); selected.clear(); save(); selChanged(); G.toast(`${n} ta obyekt o'chirildi. Qaytarish: Ctrl+Z`); }
   });
   const clearSel = () => { selected.clear(); layer.changed(); selChanged(); };
@@ -654,6 +676,7 @@
 
   updateBtns();
   // Boshqa qurilmadan kelgan chizmalarni qo'yish (tarix tozalanadi)
-  const replace = s => { load(s); clearSel(); last = snapshot(); history = []; future = []; persist(); };
-  G.draw = { src, layer, stop, save, relabel, fmt, clean, replace, snapshot: () => last };
+  const replace = s => { const d0 = dupes; load(s); clearSel(); last = snapshot(); history = []; future = []; persist(); if (dupes > d0) G.toast(`${dupes - d0} ta takroriy (dublikat) obyekt olib tashlandi`); };
+  G.draw = { src, layer, stop, save, relabel, fmt, clean, replace, featKey, rgba, selChanged, snapshot: () => last };
+  if (dupes) setTimeout(() => { G.toast(`${dupes} ta takroriy (dublikat) obyekt olib tashlandi`); document.dispatchEvent(new Event("gp-draw-changed")); }, 800);
 }
