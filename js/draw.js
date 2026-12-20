@@ -486,7 +486,7 @@
     });
     const m = f.clone(); m.setGeometry(g);
     if (m.get("__dim") != null) m.set("__dim", -(+m.get("__dim") || 0), true);
-    if (m.get("№")) m.unset("№", true);
+    if (m.get("№")) m.unset("№", true); m.unset("Asosiy poligon", true); m.unset("Bino №", true); m.unset("__ic", true);
     relabel(m); src.addFeature(m);
     if (m.getGeometry().getType() === "Polygon") G.polyHook?.(m);
     save();
@@ -504,7 +504,7 @@
     else { const r = g.getCoordinates()[0].slice(0, -1), c = offsetPath(r, ringArea(r) > 0 ? -k : k, true); ng = c && new ol.geom.Polygon([c]); }
     if (!ng) return;
     const m = f.clone(); m.setGeometry(ng);
-    if (m.get("№")) m.unset("№", true);
+    if (m.get("№")) m.unset("№", true); m.unset("Asosiy poligon", true); m.unset("Bino №", true); m.unset("__ic", true);
     relabel(m); src.addFeature(m);
     if (t === "Polygon") G.polyHook?.(m);
     save();

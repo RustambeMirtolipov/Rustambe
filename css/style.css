@@ -453,3 +453,5 @@ body:not(.can-draw) .pl-del,body:not(.can-draw) .pl-col{display:none}
 #plPop .pp-op input{flex:1;min-width:0;accent-color:var(--accent)}
 #plPop output{min-width:32px;text-align:right;font-weight:600}
 #plPop .pp-dot{display:inline-block;width:10px;height:10px;border-radius:2px;background:#e5393555;border:2px solid #e53935;margin-right:6px;vertical-align:-1px}
+.pl-item.pl-child .pl-row{padding-left:18px}
+.pl-item.pl-child .pl-open b{font-weight:600;color:#e53935}

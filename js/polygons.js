@@ -8,12 +8,15 @@
   const store = { get(k, d) { try { return JSON.parse(localStorage.getItem("gp_" + k)) ?? d; } catch { return d; } },
                   set(k, v) { try { localStorage.setItem("gp_" + k, JSON.stringify(v)); } catch {} } };
   let colorMode = store.get("polyColor", null); // {mode:"random"|"single", color}
-  const open = new Set(store.get("polyOpen", [])), openPts = new Set(), checked = new Set();
+  const open = new Set(store.get("polyOpen", []).map(String)), openPts = new Set(), checked = new Set();
   let collapsed = store.get("polyCollapsed", false);
 
-  const polys = () => src.getFeatures().filter(f => f.getGeometry().getType() === "Polygon" && f.get("Turi") !== "Matn")
-    .sort((a, b) => (a.get("№") || 0) - (b.get("№") || 0));
-  const nextNum = () => Math.max(0, ...polys().map(f => f.get("№") || 0)) + 1;
+  // Tartib: asosiy poligon, keyin uning binolari (№42, №42/001, №42/002, №43 …)
+  const PARENT = "Asosiy poligon", SUB = "Bino №";
+  const key = f => f.get(PARENT) != null ? [+f.get(PARENT), +f.get(SUB) || 0] : [+f.get("№") || 0, 0];
+  const cmp = (a, b) => { const x = key(a), y = key(b); return x[0] - y[0] || x[1] - y[1]; };
+  const polys = () => src.getFeatures().filter(f => f.getGeometry().getType() === "Polygon" && f.get("Turi") !== "Matn").sort(cmp);
+  const nextNum = () => Math.max(0, ...polys().map(f => typeof f.get("№") === "number" ? f.get("№") : 0)) + 1;
 
   /* ---------- Rang rejimi: birinchi poligonda bir marta so'raladi ---------- */
   const POLY_TOOLS = ["polygon", "rect", "square", "ngon", "circle"];
@@ -48,19 +51,28 @@
   const pickColor = n => colorMode?.mode === "single" ? colorMode.color : PALETTE[(n - 1) % PALETTE.length];
 
   // Boshqa (kattaroq) poligon ichida chizilgan poligon qizg'ish rangda bo'ladi
+  // va o'sha poligonga bo'limcha (bino) sifatida biriktiriladi: №42/001, №42/002 …
   const INNER = "#e53935";
-  function isInner(f) {
-    const g = f.getGeometry(), pts = g.getCoordinates()[0].slice(0, -1), a = Math.abs(g.getArea()), e = g.getExtent();
-    return polys().some(q => q !== f && Math.abs(q.getGeometry().getArea()) > a && ol.extent.containsExtent(q.getGeometry().getExtent(), e)
-      && pts.filter(c => q.getGeometry().intersectsCoordinate(c)).length >= Math.ceil(pts.length * 0.9));
+  const contains = (q, f) => {
+    const g = f.getGeometry(), pts = g.getCoordinates()[0].slice(0, -1);
+    return q !== f && Math.abs(q.getGeometry().getArea()) > Math.abs(g.getArea()) && ol.extent.containsExtent(q.getGeometry().getExtent(), g.getExtent())
+      && pts.filter(c => q.getGeometry().intersectsCoordinate(c)).length >= Math.ceil(pts.length * 0.9);
+  };
+  // Eng kichik o'rab turgan asosiy (o'zi bino bo'lmagan) poligon
+  const findParent = f => polys().filter(q => q.get(PARENT) == null && typeof q.get("№") === "number" && contains(q, f))
+    .sort((a, b) => Math.abs(a.getGeometry().getArea()) - Math.abs(b.getGeometry().getArea()))[0] || null;
+  const isInner = f => f.get(PARENT) != null || !!findParent(f);
+  function attach(f, p) {
+    const pn = p.get("№"), k = Math.max(0, ...polys().filter(q => q !== f && q.get(PARENT) === pn).map(q => +q.get(SUB) || 0)) + 1;
+    f.set(PARENT, pn, true); f.set(SUB, k, true); f.set("№", `${pn}/${String(k).padStart(3, "0")}`, true);
+    if (!f.get("__ic")) { f.set("__color", INNER, true); f.unset("__stroke", true); f.unset("__fill", true); f.set("__ic", 1, true); }
+    D.relabel(f);
   }
   // draw.js yangi poligon tugaganda chaqiradi
   G.polyHook = f => {
-    const n = nextNum();
-    f.set("№", n, true);
-    const inner = isInner(f);
-    f.set("__color", inner ? INNER : pickColor(n), true);
-    if (inner) f.set("__ic", 1, true);
+    const p = findParent(f);
+    if (p) attach(f, p);
+    else { const n = nextNum(); f.set("№", n, true); f.set("__color", pickColor(n), true); }
     lookup(f);
   };
 
@@ -78,10 +90,10 @@
   function ensureMeta() {
     let n = nextNum(), changed = false;
     for (const f of polys()) {
-      if (!f.get("№")) { f.set("№", n, true); if (!f.get("__color")) f.set("__color", isInner(f) ? INNER : pickColor(n), true); D.relabel(f); n++; changed = true; }
+      // Bino: boshqa poligon ichidagi poligon — o'sha poligonga bo'limcha bo'ladi (№42/001) va bir marta avtomatik qizg'ish
+      if (f.get(PARENT) == null) { const p = findParent(f); if (p) { attach(f, p); changed = true; } }
+      if (!f.get("№")) { f.set("№", n, true); if (!f.get("__color")) f.set("__color", pickColor(n), true); D.relabel(f); n++; changed = true; }
       if (!f.get("Viloyat") && !pending.has(f)) lookup(f);
-      // Bino: boshqa poligon ichidagi poligon — bir marta avtomatik qizg'ish (keyin rangini qo'lda o'zgartirsa, saqlanadi)
-      if (!f.get("__ic") && isInner(f)) { f.set("__color", INNER, true); f.unset("__stroke", true); f.unset("__fill", true); f.set("__ic", 1, true); changed = true; }
       // Avval kirillcha saqlangan tuman nomlari lotinga
       for (const k of ["Viloyat", "Tuman", "MFY"]) { const v = f.get(k), l = G.lat?.(v); if (v && l !== v) { f.set(k, l, true); changed = true; } }
     }
@@ -110,12 +122,12 @@
     const info = infoFor(list);
     const allOn = list.length && list.every(f => checked.has(ol.util.getUid(f)));
     const rows = list.map(f => {
-      const id = ol.util.getUid(f), n = f.get("№"), col = f.get("__stroke") || f.get("__color") || "#e0115f", fcol = f.get("__fill") || f.get("__color") || "#e0115f", isOpen = open.has(n);
+      const id = ol.util.getUid(f), n = f.get("№"), col = f.get("__stroke") || f.get("__color") || "#e0115f", fcol = f.get("__fill") || f.get("__color") || "#e0115f", isOpen = open.has(String(n)), child = f.get(PARENT) != null;
       let body = "";
       if (isOpen) {
-        const v = vertices(f, info), ptsOpen = openPts.has(n);
+        const v = vertices(f, info), ptsOpen = openPts.has(String(n));
         body = `<div class="pl-body"><table class="pl-t">
-          <tr><td>Poligon raqami</td><td>№${n}</td></tr>
+          <tr><td>${child ? "Bino raqami" : "Poligon raqami"}</td><td>№${n}${child ? ` (№${f.get(PARENT)} ichida)` : ""}</td></tr>
           <tr><td>Viloyat</td><td>${esc(f.get("Viloyat") ?? "aniqlanmoqda…")}</td></tr>
           <tr><td>Tuman</td><td>${esc(f.get("Tuman") ?? "aniqlanmoqda…")}</td></tr>
           <tr><td>MFY</td><td>${esc(f.get("MFY") ?? "aniqlanmoqda…")}</td></tr>
@@ -126,7 +138,7 @@
           ${ptsOpen ? `<div class="scroll"><table class="pl-xy"><tr><th>№</th><th>X</th><th>Y</th></tr>${v.map((p, i) => `<tr><td>${i + 1}</td><td>${p.x.toFixed(2)}</td><td>${p.y.toFixed(2)}</td></tr>`).join("")}</table></div>` : ""}
         </div>`;
       }
-      return `<div class="pl-item ${isOpen ? "" : "collapsed"}" data-id="${id}" data-n="${n}">
+      return `<div class="pl-item ${isOpen ? "" : "collapsed"}${child ? " pl-child" : ""}" data-id="${id}" data-n="${n}">
         <div class="pl-row">
           <input type="checkbox" data-pact="chk" ${checked.has(id) ? "checked" : ""} aria-label="№${n} ni belgilash">
           <button class="pl-open" data-pact="open" aria-expanded="${isOpen}">${CARET}<i class="swatch" style="border-color:${col};background:${D.rgba(fcol, Math.max(0.15, f.get("__fillOp") ?? 0.27))}"></i><b>№${n}</b><span>${esc(f.get("Maydon") || "")}</span></button>
@@ -154,9 +166,9 @@
     const t = e.target.closest("[data-pact]"); if (!t) return;
     const a = t.dataset.pact, item = t.closest(".pl-item"), f = item && polys().find(x => ol.util.getUid(x) === item.dataset.id);
     if (a === "toggle") { collapsed = !collapsed; store.set("polyCollapsed", collapsed); return render(); }
-    if (a === "color") { e.stopPropagation(); return askColor().then(() => G.dialog({ title: "Rang", text: "Mavjud poligonlarga ham yangi rang qo'llansinmi?", ok: "Ha, qo'llash", cancel: "Yo'q" })).then(yes => { if (yes) { polys().forEach(p => { p.set("__color", pickColor(p.get("№")), true); p.unset("__stroke", true); p.unset("__fill", true); }); D.layer.changed(); D.save(); } }); }
-    if (a === "open") { const n = +item.dataset.n; open.has(n) ? open.delete(n) : open.add(n); store.set("polyOpen", [...open]); return render(); }
-    if (a === "pts") { const n = +t.dataset.n; openPts.has(n) ? openPts.delete(n) : openPts.add(n); return render(); }
+    if (a === "color") { e.stopPropagation(); return askColor().then(() => G.dialog({ title: "Rang", text: "Mavjud poligonlarga ham yangi rang qo'llansinmi?", ok: "Ha, qo'llash", cancel: "Yo'q" })).then(yes => { if (yes) { polys().forEach(p => { p.set("__color", p.get(PARENT) != null ? INNER : pickColor(p.get("№")), true); p.unset("__stroke", true); p.unset("__fill", true); }); D.layer.changed(); D.save(); } }); }
+    if (a === "open") { const n = item.dataset.n; open.has(n) ? open.delete(n) : open.add(n); store.set("polyOpen", [...open]); return render(); }
+    if (a === "pts") { const n = t.dataset.n; openPts.has(n) ? openPts.delete(n) : openPts.add(n); return render(); }
     if (a === "zoom" && f) return map.getView().fit(f.getGeometry().getExtent(), { padding: [60, 60, 60, 60], maxZoom: 19, duration: 400 });
     if (a === "del" && f && !document.body.classList.contains("can-draw")) return G.toast("Poligonni o'chirish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
     if (a === "del" && f) { G.dialog({ title: "Poligonni o'chirish", text: `№${f.get("№")} poligon o'chirilsinmi?`, ok: "O'chirish", danger: true }).then(yes => { if (yes) { src.removeFeature(f); D.save(); } }); return; }
@@ -217,7 +229,7 @@
     const a = e.target.closest("[data-pp]")?.dataset.pp;
     if (a === "x") return closePop();
     if (a === "rand") recolor(popFs, randColor);
-    if (a === "pal") recolor(popFs, f => PALETTE[((f.get("№") || 1) - 1) % PALETTE.length]);
+    if (a === "pal") recolor(popFs, f => f.get(PARENT) != null ? INNER : PALETTE[((f.get("№") || 1) - 1) % PALETTE.length]);
     if (a === "inner") { const fs = popFs.filter(isInner); if (!fs.length) return G.toast("Boshqa poligon ichida joylashgan poligon topilmadi."); recolor(fs, () => INNER); fs.forEach(f => f.set("__ic", 1, true)); }
     if (a === "one") recolor(popFs, () => pop.querySelector("[data-pp=col]").value);
   });
@@ -269,7 +281,7 @@
       if (kind === "xlsx") {
         if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"); }
         const wb = XLSX.utils.book_new();
-        const sorted = [...fs].sort((a, b) => (a.get("№") || 0) - (b.get("№") || 0));
+        const sorted = [...fs].sort(cmp);
         const sum = [["№", "Viloyat", "Tuman", "MFY", "Burilish nuqtalari soni", "Maydon, m²", "Maydon, ga", "Perimetr, m", "Turi", ...EXTRA]]
           .concat(sorted.map(f => { const a = attrs(f); return [a["№"], a.Viloyat, a.Tuman, a.MFY, vertices(f, info).length, +Math.abs(ol.sphere.getArea(f.getGeometry())).toFixed(2), a.Maydon_ga, a.Perimetr_m, a.Turi, ...EXTRA.map(k => a[k])]; }));
         const pts = [[`Koordinata tizimi: ${info.name}`], [], ["Poligon №", "Nuqta №", "X", "Y", "Kenglik (WGS-84)", "Uzunlik (WGS-84)"]];
@@ -320,7 +332,7 @@
       o += recLen(r);
     });
     // DBF
-    const F = [["NOMER", "N", 6, 0], ["VILOYAT", "C", 60, 0], ["TUMAN", "C", 80, 0], ["MFY", "C", 100, 0], ["MAYDON_M2", "N", 16, 2], ["MAYDON_GA", "N", 16, 4], ["PERIMETR", "N", 16, 2], ["TURI", "C", 30, 0], ["NOMI", "C", 80, 0], ["KADASTR", "C", 40, 0], ["IZOH", "C", 200, 0]];
+    const F = [["NOMER", "C", 12, 0], ["VILOYAT", "C", 60, 0], ["TUMAN", "C", 80, 0], ["MFY", "C", 100, 0], ["MAYDON_M2", "N", 16, 2], ["MAYDON_GA", "N", 16, 4], ["PERIMETR", "N", 16, 2], ["TURI", "C", 30, 0], ["NOMI", "C", 80, 0], ["KADASTR", "C", 40, 0], ["IZOH", "C", 200, 0]];
     const vals = items.map(it => [it.attrs["№"], it.attrs.Viloyat, it.attrs.Tuman, it.attrs.MFY, it.attrs.Maydon_m2, it.attrs.Maydon_ga, it.attrs.Perimetr_m, it.attrs.Turi, ...EXTRA.map(k => it.attrs[k])]);
     const enc = new TextEncoder(), recSize = 1 + F.reduce((s, f) => s + f[2], 0), hLen = 32 + F.length * 32 + 1;
     const dbf = new Uint8Array(hLen + recSize * items.length + 1), dv = new DataView(dbf.buffer);
