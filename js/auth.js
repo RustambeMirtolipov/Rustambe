@@ -247,8 +247,10 @@
       if (!empty(local) && synced === null) {
         // Shu qurilmada kirishdan oldin chizilganlar yo'qolmasin: ikkalasi birlashtiriladi
         try { localStorage.setItem("gp_drawings_backup", local); } catch {}
-        const a = JSON.parse(srv), b = JSON.parse(local), seen = new Set(a.features.map(f => JSON.stringify(f)));
-        const add = b.features.filter(f => !seen.has(JSON.stringify(f)));
+        // Bir xil obyekt xossalari (masalan, tuman nomi yozilishi) farq qilsa ham ikki marta qo'shilmaydi
+        const a = JSON.parse(srv), b = JSON.parse(local), key = f => G.draw.featKey(G.draw.fmt.readFeature(f));
+        const seen = new Set(a.features.map(key));
+        const add = b.features.filter(f => !seen.has(key(f)));
         synced = srv;
         G.draw.replace(JSON.stringify({ ...a, features: a.features.concat(add) }));
         if (add.length) await pushDrawings();

@@ -98,7 +98,7 @@
     const info = infoFor(list);
     const allOn = list.length && list.every(f => checked.has(ol.util.getUid(f)));
     const rows = list.map(f => {
-      const id = ol.util.getUid(f), n = f.get("№"), col = f.get("__color") || "#e0115f", isOpen = open.has(n);
+      const id = ol.util.getUid(f), n = f.get("№"), col = f.get("__stroke") || f.get("__color") || "#e0115f", fcol = f.get("__fill") || f.get("__color") || "#e0115f", isOpen = open.has(n);
       let body = "";
       if (isOpen) {
         const v = vertices(f, info), ptsOpen = openPts.has(n);
@@ -109,7 +109,7 @@
           <tr><td>MFY</td><td>${esc(f.get("MFY") ?? "aniqlanmoqda…")}</td></tr>
           <tr><td>Maydon</td><td>${esc(f.get("Maydon"))}</td></tr>
           <tr><td>Perimetr</td><td>${esc(f.get("Perimetr"))}</td></tr>
-          <tr><td>Turi</td><td>${esc(f.get("Turi"))}</td></tr></table>
+          <tr><td>Turi</td><td>${esc(f.get("Turi"))}</td></tr>${EXTRA.filter(k => f.get(k)).map(k => `<tr><td>${k}</td><td>${esc(f.get(k))}</td></tr>`).join("")}</table>
           <div class="pl-pts-h ${ptsOpen ? "" : "collapsed"}" data-pact="pts" data-n="${n}" role="button" tabindex="0" aria-expanded="${ptsOpen}">${CARET}Burilish nuqtalari (${v.length}) <span>${esc(info.name)}</span></div>
           ${ptsOpen ? `<div class="scroll"><table class="pl-xy"><tr><th>№</th><th>X</th><th>Y</th></tr>${v.map((p, i) => `<tr><td>${i + 1}</td><td>${p.x.toFixed(2)}</td><td>${p.y.toFixed(2)}</td></tr>`).join("")}</table></div>` : ""}
         </div>`;
@@ -117,7 +117,7 @@
       return `<div class="pl-item ${isOpen ? "" : "collapsed"}" data-id="${id}" data-n="${n}">
         <div class="pl-row">
           <input type="checkbox" data-pact="chk" ${checked.has(id) ? "checked" : ""} aria-label="№${n} ni belgilash">
-          <button class="pl-open" data-pact="open" aria-expanded="${isOpen}">${CARET}<i class="swatch" style="border-color:${col};background:${col}44"></i><b>№${n}</b><span>${esc(f.get("Maydon") || "")}</span></button>
+          <button class="pl-open" data-pact="open" aria-expanded="${isOpen}">${CARET}<i class="swatch" style="border-color:${col};background:${D.rgba(fcol, Math.max(0.15, f.get("__fillOp") ?? 0.27))}"></i><b>№${n}</b><span>${esc(f.get("Maydon") || "")}</span></button>
           <div class="i-tools"><button data-pact="zoom" title="Poligonga yaqinlashish" aria-label="Yaqinlashish">${IZOOM}</button><button data-pact="del" title="O'chirish" aria-label="O'chirish">${IDEL}</button></div>
         </div>${body}</div>`;
     }).join("");
@@ -141,7 +141,7 @@
     const t = e.target.closest("[data-pact]"); if (!t) return;
     const a = t.dataset.pact, item = t.closest(".pl-item"), f = item && polys().find(x => ol.util.getUid(x) === item.dataset.id);
     if (a === "toggle") { collapsed = !collapsed; store.set("polyCollapsed", collapsed); return render(); }
-    if (a === "color") { e.stopPropagation(); return askColor().then(() => G.dialog({ title: "Rang", text: "Mavjud poligonlarga ham yangi rang qo'llansinmi?", ok: "Ha, qo'llash", cancel: "Yo'q" })).then(yes => { if (yes) { polys().forEach(p => p.set("__color", pickColor(p.get("№")), true)); D.layer.changed(); D.save(); } }); }
+    if (a === "color") { e.stopPropagation(); return askColor().then(() => G.dialog({ title: "Rang", text: "Mavjud poligonlarga ham yangi rang qo'llansinmi?", ok: "Ha, qo'llash", cancel: "Yo'q" })).then(yes => { if (yes) { polys().forEach(p => { p.set("__color", pickColor(p.get("№")), true); p.unset("__stroke", true); p.unset("__fill", true); }); D.layer.changed(); D.save(); } }); }
     if (a === "open") { const n = +item.dataset.n; open.has(n) ? open.delete(n) : open.add(n); store.set("polyOpen", [...open]); return render(); }
     if (a === "pts") { const n = +t.dataset.n; openPts.has(n) ? openPts.delete(n) : openPts.add(n); return render(); }
     if (a === "zoom" && f) return map.getView().fit(f.getGeometry().getExtent(), { padding: [60, 60, 60, 60], maxZoom: 19, duration: 400 });
@@ -174,14 +174,21 @@
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
   const stamp = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}_${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`; };
-  const attrs = f => ({ "№": f.get("№"), Viloyat: G.lat(f.get("Viloyat") || ""), Tuman: G.lat(f.get("Tuman") || ""), MFY: G.lat(f.get("MFY") || ""),
+  const EXTRA = ["Nomi", "Egasi", "Kadastr raqami", "Izoh"];
+  const attrs = f => ({ ...Object.fromEntries(EXTRA.map(k => [k, String(f.get(k) ?? "")])), "№": f.get("№"), Viloyat: G.lat(f.get("Viloyat") || ""), Tuman: G.lat(f.get("Tuman") || ""), MFY: G.lat(f.get("MFY") || ""),
     "Maydon_ga": +(Math.abs(ol.sphere.getArea(f.getGeometry())) / 1e4).toFixed(4),
     "Perimetr_m": +ol.sphere.getLength(new ol.geom.LineString(f.getGeometry().getCoordinates()[0])).toFixed(2), Turi: f.get("Turi") || "" });
 
-  async function exportSel(kind) {
-    const all = polys(), fs = all.some(f => checked.has(ol.util.getUid(f))) ? all.filter(f => checked.has(ol.util.getUid(f))) : all;
+  function exportSel(kind) {
+    const all = polys();
+    return exportFs(all.some(f => checked.has(ol.util.getUid(f))) ? all.filter(f => checked.has(ol.util.getUid(f))) : all, kind);
+  }
+  // Xaritada tanlangan obyekt(lar) uchun ham (tanlov paneli → .shp)
+  G.polyExport = (fs, kind) => exportFs(fs, kind);
+  async function exportFs(fs, kind) {
     if (!fs.length) return;
-    const info = infoFor(fs), name = `poligonlar_${stamp()}`;
+    const nums = fs.map(f => f.get("№")).filter(Boolean);
+    const info = infoFor(fs), name = fs.length === 1 && nums.length ? `poligon_${nums[0]}_${stamp()}` : `poligonlar_${stamp()}`;
     try {
       if (kind === "kml") {
         const out = fs.map(f => { const c = new ol.Feature({ geometry: f.getGeometry().clone(), name: `№${f.get("№")}`, ...attrs(f) }); return c; });
@@ -198,12 +205,12 @@
         if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"); }
         const wb = XLSX.utils.book_new();
         const sorted = [...fs].sort((a, b) => (a.get("№") || 0) - (b.get("№") || 0));
-        const sum = [["№", "Viloyat", "Tuman", "MFY", "Burilish nuqtalari soni", "Maydon, m²", "Maydon, ga", "Perimetr, m", "Turi"]]
-          .concat(sorted.map(f => { const a = attrs(f); return [a["№"], a.Viloyat, a.Tuman, a.MFY, vertices(f, info).length, +Math.abs(ol.sphere.getArea(f.getGeometry())).toFixed(2), a.Maydon_ga, a.Perimetr_m, a.Turi]; }));
+        const sum = [["№", "Viloyat", "Tuman", "MFY", "Burilish nuqtalari soni", "Maydon, m²", "Maydon, ga", "Perimetr, m", "Turi", ...EXTRA]]
+          .concat(sorted.map(f => { const a = attrs(f); return [a["№"], a.Viloyat, a.Tuman, a.MFY, vertices(f, info).length, +Math.abs(ol.sphere.getArea(f.getGeometry())).toFixed(2), a.Maydon_ga, a.Perimetr_m, a.Turi, ...EXTRA.map(k => a[k])]; }));
         const pts = [[`Koordinata tizimi: ${info.name}`], [], ["Poligon №", "Nuqta №", "X", "Y", "Kenglik (WGS-84)", "Uzunlik (WGS-84)"]];
         fs.forEach(f => vertices(f, info).forEach((p, i) => pts.push([f.get("№"), i + 1, +p.x.toFixed(3), +p.y.toFixed(3), +p.ll[1].toFixed(8), +p.ll[0].toFixed(8)])));
         const s1 = XLSX.utils.aoa_to_sheet(sum), s2 = XLSX.utils.aoa_to_sheet(pts);
-        s1["!cols"] = [6, 16, 22, 26, 12, 12, 11, 12, 14].map(w => ({ wch: w }));
+        s1["!cols"] = [6, 16, 22, 26, 12, 12, 11, 12, 14, 18, 22, 18, 30].map(w => ({ wch: w }));
         s2["!cols"] = [10, 8, 14, 14, 16, 16].map(w => ({ wch: w }));
         XLSX.utils.book_append_sheet(wb, s1, "Poligonlar");
         XLSX.utils.book_append_sheet(wb, s2, "Burilish nuqtalari");
@@ -248,8 +255,8 @@
       o += recLen(r);
     });
     // DBF
-    const F = [["NOMER", "N", 6, 0], ["VILOYAT", "C", 60, 0], ["TUMAN", "C", 80, 0], ["MFY", "C", 100, 0], ["MAYDON_GA", "N", 16, 4], ["PERIMETR", "N", 16, 2], ["TURI", "C", 30, 0]];
-    const vals = items.map(it => [it.attrs["№"], it.attrs.Viloyat, it.attrs.Tuman, it.attrs.MFY, it.attrs.Maydon_ga, it.attrs.Perimetr_m, it.attrs.Turi]);
+    const F = [["NOMER", "N", 6, 0], ["VILOYAT", "C", 60, 0], ["TUMAN", "C", 80, 0], ["MFY", "C", 100, 0], ["MAYDON_GA", "N", 16, 4], ["PERIMETR", "N", 16, 2], ["TURI", "C", 30, 0], ["NOMI", "C", 80, 0], ["EGASI", "C", 100, 0], ["KADASTR", "C", 40, 0], ["IZOH", "C", 200, 0]];
+    const vals = items.map(it => [it.attrs["№"], it.attrs.Viloyat, it.attrs.Tuman, it.attrs.MFY, it.attrs.Maydon_ga, it.attrs.Perimetr_m, it.attrs.Turi, ...EXTRA.map(k => it.attrs[k])]);
     const enc = new TextEncoder(), recSize = 1 + F.reduce((s, f) => s + f[2], 0), hLen = 32 + F.length * 32 + 1;
     const dbf = new Uint8Array(hLen + recSize * items.length + 1), dv = new DataView(dbf.buffer);
     const d = new Date();
