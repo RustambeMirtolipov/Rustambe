@@ -301,3 +301,5 @@ body.dragging #dropHint{display:grid}
 .cloud-mark{font-style:normal;color:var(--accent);margin-left:4px;font-size:12px}
 @media (max-width:760px){.hbtn.auth span{display:none}}
 .cloud-mark.priv{color:#2f6fe0}
+/* Chizish huquqi faqat Tahrirlovchi va Administratorda */
+body:not(.can-draw) #drawbar,body:not(.can-draw) #drawHint,body:not(.can-draw) [data-pact=del],body:not(.can-draw) .g-up[data-act=upload],body:not(.can-draw) #dropHint{display:none!important}

@@ -344,6 +344,7 @@
 
   addEventListener("keydown", e => {
     if (/input|textarea|select/i.test(e.target.tagName)) return;
+    if (!document.body.classList.contains("can-draw")) return; // chizish huquqi yo'q
     const d = inter.find(i => i instanceof ol.interaction.Draw);
     if (e.key === "Escape") { if (d && d.getActive()) d.abortDrawing(); stop(); }
     else if (e.key === "Enter" && d) d.finishDrawing();
