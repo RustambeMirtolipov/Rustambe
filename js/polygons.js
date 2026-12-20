@@ -127,7 +127,8 @@
       <div class="g-body">
         ${list.length ? `<div class="pl-bar">
           <label class="h-chk"><input type="checkbox" data-pact="all" ${allOn ? "checked" : ""}> Hammasi</label>
-          <span class="pl-sel">${sel ? `${sel} ta belgilangan` : "belgilanmasa — hammasi"}</span></div>
+          <span class="pl-sel">${sel ? `${sel} ta belgilangan` : "belgilanmasa — hammasi"}</span>
+          ${sel ? `<button class="pl-del" data-pact="delsel" title="Belgilangan poligonlarni o'chirish">${IDEL}<span>O'chirish (${sel})</span></button>` : ""}</div>
           <div class="pl-exp"><button data-pact="kml">.kml</button><button data-pact="shp">.shp</button><button data-pact="xlsx">Excel</button></div>
           <div class="pl-list">${rows}</div>`
         : `<p class="hint">Poligon chizish uchun o'ngdagi poligon, to'rtburchak, kvadrat yoki doira asbobini tanlang.</p>`}
@@ -144,6 +145,13 @@
     if (a === "zoom" && f) return map.getView().fit(f.getGeometry().getExtent(), { padding: [60, 60, 60, 60], maxZoom: 19, duration: 400 });
     if (a === "del" && f && !document.body.classList.contains("can-draw")) return G.toast("Poligonni o'chirish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
     if (a === "del" && f) { G.dialog({ title: "Poligonni o'chirish", text: `№${f.get("№")} poligon o'chirilsinmi?`, ok: "O'chirish", danger: true }).then(yes => { if (yes) { src.removeFeature(f); D.save(); } }); return; }
+    if (a === "delsel") {
+      if (!document.body.classList.contains("can-draw")) return G.toast("Poligonni o'chirish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
+      const fs = polys().filter(p => checked.has(ol.util.getUid(p)));
+      if (!fs.length) return;
+      return G.dialog({ title: "Poligonlarni o'chirish", text: `Belgilangan ${fs.length} ta poligon (${fs.map(p => "№" + p.get("№")).slice(0, 12).join(", ")}${fs.length > 12 ? "…" : ""}) o'chirilsinmi? Ctrl+Z bilan qaytarish mumkin.`, ok: `O'chirish (${fs.length})`, danger: true })
+        .then(yes => { if (!yes) return; fs.forEach(p => { src.removeFeature(p); checked.delete(ol.util.getUid(p)); }); D.save(); G.toast(`${fs.length} ta poligon o'chirildi. Qaytarish: Ctrl+Z`); });
+    }
     if (a === "kml" || a === "shp" || a === "xlsx") return exportSel(a);
   });
   wrap.addEventListener("change", e => {

@@ -1029,7 +1029,7 @@
     histId = null;
     histLayer.setVisible(false);
     $("history").hidden = true; $("swipeBar").hidden = true;
-    $("histVal").textContent = "Tarixiy suratlar";
+    $("histVal").textContent = "Tarix";
     $("histBtn").setAttribute("aria-pressed", "false");
   }
   const histItems = () => [{ value: "off", label: "Hozirgi surat (o'chirish)", cls: "off" }]

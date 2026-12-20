@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.11.0/ol.css">
-<link rel="stylesheet" href="css/style.css?v=19">
+<link rel="stylesheet" href="css/style.css?v=20">
 </head>
 <body>
 <header id="top">
@@ -22,17 +22,17 @@
     </span>
     <div>
       <h1 id="portalName">Geoportal</h1>
-      <p><span id="portalSub">Elektron xarita portali · WGS-84</span><span class="author"> · Muallif: <b>Mirtolipov Rustambek</b></span></p>
+      <p><span id="portalSub">Elektron xarita portali · WGS-84</span><span class="author"><i class="adot">·</i>Muallif: <b>Mirtolipov Rustambek</b></span></p>
     </div>
   </div>
-  <div class="sys"><span id="sysLbl">Koordinata tizimi</span>
+  <div class="sys" title="Koordinata tizimi"><span id="sysLbl" class="sr">Koordinata tizimi</span>
     <button id="sysBtn" class="dd-btn" type="button" aria-haspopup="listbox" aria-labelledby="sysLbl sysBtn"><b id="sysVal">WGS-84</b><svg viewBox="0 0 24 24" width="16" height="16"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>
     <select id="sysSelect" hidden><option value="wgs">WGS-84</option><option value="sk42">SK-42</option></select></div>
   <button id="histBtn" class="hbtn" type="button" aria-pressed="false" aria-haspopup="listbox" title="Oldingi yillardagi sputnik suratlari">
-    <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 4a8 8 0 1 1-7.4 5H2l3.5-4 3.5 4H6.7A6 6 0 1 0 12 6V4Zm-1 4h2v4.6l3 1.8-1 1.7-4-2.4V8Z" fill="currentColor"/></svg><span id="histVal">Tarixiy suratlar</span><svg viewBox="0 0 24 24" width="14" height="14"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>
+    <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 4a8 8 0 1 1-7.4 5H2l3.5-4 3.5 4H6.7A6 6 0 1 0 12 6V4Zm-1 4h2v4.6l3 1.8-1 1.7-4-2.4V8Z" fill="currentColor"/></svg><span id="histVal">Tarix</span><svg viewBox="0 0 24 24" width="14" height="14"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>
   <form id="goto" autocomplete="off">
     <input id="gotoInput" type="text" placeholder="Koordinata: 41.3111, 69.2797" aria-label="Koordinataga o'tish">
-    <button type="submit" class="btn">O'tish</button>
+    <button type="submit" class="btn" title="O'tish" aria-label="O'tish"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z" fill="currentColor"/></svg></button>
   </form>
   <button id="authBtn" class="hbtn auth" type="button" aria-haspopup="menu" hidden>
     <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5Z" fill="currentColor"/></svg><span id="authVal">Kirish</span><em id="authRole" hidden></em></button>
@@ -155,18 +155,18 @@
 <script src="https://cdn.jsdelivr.net/npm/shpjs@6.2.0/dist/shp.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/geotiff@3.0.5/dist-browser/geotiff.js"></script>
-<script src="data/uz_boundaries.js?v=19"></script>
-<script src="data/wayback.js?v=19"></script>
-<script src="js/config.js?v=19"></script>
-<script src="js/crs.js?v=19"></script>
-<script src="js/loaders.js?v=19"></script>
-<script src="js/app.js?v=19"></script>
-<script src="js/draw.js?v=19"></script>
-<script src="js/polygons.js?v=19"></script>
-<script src="js/measure.js?v=19"></script>
-<script src="js/table.js?v=19"></script>
-<script src="js/services.js?v=19"></script>
-<script src="js/print.js?v=19"></script>
-<script src="js/auth.js?v=19"></script>
+<script src="data/uz_boundaries.js?v=20"></script>
+<script src="data/wayback.js?v=20"></script>
+<script src="js/config.js?v=20"></script>
+<script src="js/crs.js?v=20"></script>
+<script src="js/loaders.js?v=20"></script>
+<script src="js/app.js?v=20"></script>
+<script src="js/draw.js?v=20"></script>
+<script src="js/polygons.js?v=20"></script>
+<script src="js/measure.js?v=20"></script>
+<script src="js/table.js?v=20"></script>
+<script src="js/services.js?v=20"></script>
+<script src="js/print.js?v=20"></script>
+<script src="js/auth.js?v=20"></script>
 </body>
 </html>
