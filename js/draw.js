@@ -44,13 +44,21 @@
     const out = [new ol.style.Style({
       stroke: new ol.style.Stroke({ color: col, width: sel ? 3.5 : f.get("__sw") || 2.5 }),
       fill: new ol.style.Fill({ color: rgba(fillCol, op) }),
-      image: f.get("Turi") === "Matn" ? undefined : new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: col }), stroke: new ol.style.Stroke({ color: "#fff", width: 1.5 }) })
+      image: f.get("Turi") === "Matn" ? undefined : new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: col }), stroke: new ol.style.Stroke({ color: "#fff", width: 1.5 }) }),
+      declutterMode: "none"
     })];
-    const lab = f.get("__label");
+    let lab = f.get("__label"), font = '600 12px "Red Hat Text",sans-serif';
+    // Uzoqlashtirilganda yozuv poligonga sig'masa — faqat raqam, juda kichik bo'lsa — yozuvsiz;
+    // ustma-ust tushgan yozuvlar qatlam darajasida yashiriladi (declutter), shuning uchun har doim o'qiladi
+    if (t === "Polygon" && lab && f.get("№") && !sel) {
+      const e = f.getGeometry().getExtent(), r = res ?? map.getView().getResolution(), px = Math.min(ol.extent.getWidth(e), ol.extent.getHeight(e)) / r;
+      if (px < 14) lab = null;
+      else if (px < 70) { lab = `№${f.get("№")}`; if (px < 34) font = '600 10.5px "Red Hat Text",sans-serif'; }
+    }
     if (lab && (labelOn.v || f.get("Turi") === "Matn")) out.push(new ol.style.Style({
       geometry: t === "Polygon" ? f.getGeometry().getInteriorPoint() : undefined,
       text: new ol.style.Text({
-        text: lab, font: f.get("Turi") === "Matn" ? '700 15px "Red Hat Text",sans-serif' : '600 12px "Red Hat Text",sans-serif',
+        text: lab, font: f.get("Turi") === "Matn" ? '700 15px "Red Hat Text",sans-serif' : font,
         placement: t === "LineString" ? "line" : "point", overflow: true, textBaseline: t === "Point" && f.get("Turi") !== "Matn" ? "bottom" : "middle", offsetY: t === "Point" && f.get("Turi") !== "Matn" ? -10 : 0,
         fill: new ol.style.Fill({ color: "#fff" }), stroke: new ol.style.Stroke({ color: "#0b1f4b", width: 3.5 })
       })
@@ -58,11 +66,12 @@
     // Tanlangan obyekt tugunlari
     if (sel && t !== "Point") out.push(new ol.style.Style({
       image: new ol.style.RegularShape({ points: 4, radius: 5, angle: Math.PI / 4, fill: new ol.style.Fill({ color: "#fff" }), stroke: new ol.style.Stroke({ color: "#00c2ff", width: 2 }) }),
-      geometry: g => new ol.geom.MultiPoint(t === "Polygon" ? g.getGeometry().getCoordinates()[0] : g.getGeometry().getCoordinates())
+      geometry: g => new ol.geom.MultiPoint(t === "Polygon" ? g.getGeometry().getCoordinates()[0] : g.getGeometry().getCoordinates()),
+      declutterMode: "none"
     }));
     return out;
   };
-  const layer = new ol.layer.Vector({ source: src, style, zIndex: 45 });
+  const layer = new ol.layer.Vector({ source: src, style, zIndex: 45, declutter: true });
   layer.set("title", "Chizmalar");
   map.addLayer(layer);
 
