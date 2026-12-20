@@ -90,6 +90,7 @@
   $("layerTree").after(wrap);
   const CARET = '<svg class="g-caret" viewBox="0 0 24 24" width="18" height="18"><path d="m7 9 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
   const IZOOM = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z" fill="currentColor"/></svg>';
+  const IPAL = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3a9 9 0 0 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.1-.9-1.4-.9-2.3 0-.8.6-1.3 1.5-1.3H17a4 4 0 0 0 4-4c0-4.9-4-8.7-9-8.7Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7.5" cy="11" r="1.5" fill="#e6194b"/><circle cx="10" cy="7" r="1.5" fill="#3cb44b"/><circle cx="14.5" cy="7" r="1.5" fill="#4363d8"/><circle cx="17" cy="11" r="1.5" fill="#f58231"/></svg>';
   const IDEL = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Z" fill="currentColor"/></svg>';
 
   function render() {
@@ -130,7 +131,8 @@
         ${list.length ? `<div class="pl-bar">
           <label class="h-chk"><input type="checkbox" data-pact="all" ${allOn ? "checked" : ""}> Hammasi</label>
           <span class="pl-sel">${sel ? `${sel} ta belgilangan` : "belgilanmasa — hammasi"}</span>
-          ${sel ? `<button class="pl-del" data-pact="delsel" title="Belgilangan poligonlarni o'chirish">${IDEL}<span>O'chirish (${sel})</span></button>` : ""}</div>
+          <span class="pl-acts"><button class="pl-ic pl-col" data-pact="recolor" title="Rang: ${sel ? "belgilanganlarni" : "hammasini"} bir xil yoki tasodifiy rangga bo'yash" aria-label="Poligonlar rangi">${IPAL}</button>
+          ${sel ? `<button class="pl-ic pl-del" data-pact="delsel" title="Belgilangan ${sel} ta poligonni o'chirish" aria-label="Belgilangan ${sel} ta poligonni o'chirish">${IDEL}<b>${sel}</b></button>` : ""}</span></div>
           <div class="pl-exp"><button data-pact="kml">.kml</button><button data-pact="shp">.shp</button><button data-pact="xlsx">Excel</button></div>
           <div class="pl-list">${rows}</div>`
         : `<p class="hint">Poligon chizish uchun o'ngdagi poligon, to'rtburchak, kvadrat yoki doira asbobini tanlang.</p>`}
@@ -148,6 +150,7 @@
     if (a === "del" && f && !document.body.classList.contains("can-draw")) return G.toast("Poligonni o'chirish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
     if (a === "del" && f) { G.dialog({ title: "Poligonni o'chirish", text: `№${f.get("№")} poligon o'chirilsinmi?`, ok: "O'chirish", danger: true }).then(yes => { if (yes) { src.removeFeature(f); D.save(); } }); return; }
     if (a === "delsel") return delChecked(true);
+    if (a === "recolor") return recolorMenu(t);
     if (a === "kml" || a === "shp" || a === "xlsx") return exportSel(a);
   });
   wrap.addEventListener("change", e => {
@@ -167,6 +170,38 @@
     G.dialog({ title: "Poligonlarni o'chirish", text: `Belgilangan ${fs.length} ta poligon o'chirilsinmi? Ctrl+Z bilan qaytarish mumkin.`, ok: `O'chirish (${fs.length})`, danger: true }).then(yes => yes && go());
   }
   G.polyDeleteChecked = () => delChecked(false);
+
+  // Belgilangan (bo'lmasa hamma) poligonlar rangi: bir xil, tasodifiy yoki palitra tartibida
+  const randColor = () => { const h = Math.random() * 360, s = 0.65 + Math.random() * 0.3, l = 0.42 + Math.random() * 0.14;
+    const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+    return "#" + [f(0), f(8), f(4)].map(v => v.toString(16).padStart(2, "0")).join(""); };
+  function recolor(fs, fn) {
+    fs.forEach((f, i) => { f.set("__color", fn(f, i), true); f.unset("__stroke", true); f.unset("__fill", true); });
+    D.layer.changed(); D.save();
+    G.toast(`${fs.length} ta poligon rangi o'zgartirildi. Qaytarish: Ctrl+Z`);
+  }
+  function recolorMenu(btn) {
+    if (!document.body.classList.contains("can-draw")) return G.toast("Rangni o'zgartirish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
+    const all = polys(), fs = all.some(f => checked.has(ol.util.getUid(f))) ? all.filter(f => checked.has(ol.util.getUid(f))) : all;
+    if (!fs.length) return;
+    const who = fs.length === all.length ? `hammasi, ${fs.length} ta` : `${fs.length} ta belgilangan`;
+    G.openDd(btn, [
+      { group: `Rang (${who})`, value: "one", label: "Bir xil rang…" },
+      { group: `Rang (${who})`, value: "rand", label: "Tasodifiy ranglar" },
+      { group: `Rang (${who})`, value: "pal", label: "Palitra tartibida (№ bo'yicha)" }
+    ], null, v => {
+      if (v === "rand") return recolor(fs, randColor);
+      if (v === "pal") return recolor(fs, f => PALETTE[((f.get("№") || 1) - 1) % PALETTE.length]);
+      if (v === "one") {
+        const inp = Object.assign(document.createElement("input"), { type: "color", value: (fs[0].get("__stroke") || fs[0].get("__color") || "#e0115f").slice(0, 7) });
+        inp.style.cssText = "position:fixed;left:-99px;top:0;opacity:0";
+        document.body.appendChild(inp);
+        inp.addEventListener("change", () => { recolor(fs, () => inp.value); inp.remove(); }, { once: true });
+        inp.addEventListener("blur", () => setTimeout(() => inp.remove(), 500), { once: true });
+        inp.click();
+      }
+    });
+  }
 
   /* ---------- Eksport ---------- */
   function download(name, data, type) {
