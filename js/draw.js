@@ -144,7 +144,7 @@
     circle: "Markazni bosing, so'ng radius nuqtasini bosing.",
     free: "Sichqoncha tugmasini bosib turib chizing.",
     text: "Matn qo'yiladigan joyni bosing.",
-    select: "Obyektni bosing. Shift bilan bir nechtasini tanlang. Delete — o'chirish.",
+    select: "Obyektni bosing; Shift bilan yana qo'shing yoki Ctrl bilan sudrab to'rtburchak ichidagilarni tanlang. O'chirish: Delete yoki yuqoridagi tugma.",
     vertex: "Tugunni suring. Chiziq ustini bosib suring — yangi tugun. Alt + bosish — tugunni o'chirish.",
     move: "Obyektni bosib, kerakli joyga suring.",
     copy: "Obyektni bosib suring — nusxasi o'sha joyda qoladi.",
@@ -160,7 +160,21 @@
 
   /* ---------- Tanlash ---------- */
   const selected = new Set();
-  const clearSel = () => { selected.clear(); layer.changed(); };
+  const chip = document.createElement("div");
+  chip.id = "selChip"; chip.hidden = true;
+  $("mapWrap").appendChild(chip);
+  function selChanged() {
+    selected.forEach(f => { if (!src.hasFeature(f)) selected.delete(f); });
+    const n = selected.size;
+    chip.hidden = !n || !document.body.classList.contains("can-draw");
+    if (n) chip.innerHTML = `<b>${n} ta tanlandi</b><button type="button" data-sc="del" class="sc-del">O'chirish</button><button type="button" data-sc="none">Bekor</button>`;
+  }
+  chip.addEventListener("click", e => {
+    const a = e.target.closest("[data-sc]")?.dataset.sc;
+    if (a === "none") { selected.clear(); layer.changed(); selChanged(); }
+    if (a === "del") { const n = selected.size; selected.forEach(f => src.hasFeature(f) && src.removeFeature(f)); selected.clear(); save(); selChanged(); G.toast(`${n} ta obyekt o'chirildi. Qaytarish: Ctrl+Z`); }
+  });
+  const clearSel = () => { selected.clear(); layer.changed(); selChanged(); };
   const featAt = px => map.forEachFeatureAtPixel(px, f => f, { layerFilter: l => l === layer, hitTolerance: 5 });
 
   /* ---------- Interaksiyalar ---------- */
@@ -254,11 +268,20 @@
       if (delMode) { if (f) { src.removeFeature(f); selected.delete(f); save(); } return; }
       if (!e.originalEvent.shiftKey) selected.clear();
       if (f) selected.has(f) ? selected.delete(f) : selected.add(f);
-      layer.changed();
+      layer.changed(); selChanged();
       if (f && !e.originalEvent.shiftKey) showInfo(f, e.coordinate);
     };
     map.on("singleclick", click);
     inter.push({ dispose() {}, setMap() {}, _un: () => map.un("singleclick", click) });
+    if (delMode) return;
+    // Ctrl (yoki Shift) bilan sudrab — to'rtburchak ichidagilarni tanlash
+    const box = new ol.interaction.DragBox({ condition: e => ol.events.condition.platformModifierKeyOnly(e) || ol.events.condition.shiftKeyOnly(e) });
+    box.on("boxend", () => {
+      const g = box.getGeometry(), ext = g.getExtent();
+      src.forEachFeatureIntersectingExtent(ext, f => { if (g.intersectsExtent(f.getGeometry().getExtent())) selected.add(f); });
+      layer.changed(); selChanged();
+    });
+    addI(box);
   }
   // stop() ichida oddiy obyektlar uchun ham tozalash
   const _stop = stop;
@@ -613,7 +636,7 @@
     if (e.key === "Escape") { if (d && d.getActive()) d.abortDrawing(); stop(); }
     else if (e.key === "Enter" && d) d.finishDrawing();
     else if (e.key === "Backspace" && d) { e.preventDefault(); d.removeLastPoint(); }
-    else if ((e.key === "Delete") && selected.size) { selected.forEach(f => src.removeFeature(f)); selected.clear(); save(); }
+    else if ((e.key === "Delete") && selected.size) { selected.forEach(f => src.hasFeature(f) && src.removeFeature(f)); selected.clear(); save(); selChanged(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
   });
