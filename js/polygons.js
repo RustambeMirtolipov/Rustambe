@@ -71,6 +71,8 @@
     for (const f of polys()) {
       if (!f.get("№")) { f.set("№", n, true); if (!f.get("__color")) f.set("__color", pickColor(n), true); D.relabel(f); n++; changed = true; }
       if (!f.get("Viloyat") && !pending.has(f)) lookup(f);
+      // Avval kirillcha saqlangan tuman nomlari lotinga
+      for (const k of ["Viloyat", "Tuman", "MFY"]) { const v = f.get(k), l = G.lat?.(v); if (v && l !== v) { f.set(k, l, true); changed = true; } }
     }
     if (changed) D.save(false);
   }
@@ -172,7 +174,7 @@
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
   const stamp = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}_${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`; };
-  const attrs = f => ({ "№": f.get("№"), Viloyat: f.get("Viloyat") || "", Tuman: f.get("Tuman") || "", MFY: f.get("MFY") || "",
+  const attrs = f => ({ "№": f.get("№"), Viloyat: G.lat(f.get("Viloyat") || ""), Tuman: G.lat(f.get("Tuman") || ""), MFY: G.lat(f.get("MFY") || ""),
     "Maydon_ga": +(Math.abs(ol.sphere.getArea(f.getGeometry())) / 1e4).toFixed(4),
     "Perimetr_m": +ol.sphere.getLength(new ol.geom.LineString(f.getGeometry().getCoordinates()[0])).toFixed(2), Turi: f.get("Turi") || "" });
 
@@ -195,12 +197,13 @@
       if (kind === "xlsx") {
         if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"); }
         const wb = XLSX.utils.book_new();
-        const sum = [["№", "Viloyat", "Tuman", "MFY", "Maydon, ga", "Perimetr, m", "Burilish nuqtalari", "Turi"]]
-          .concat(fs.map(f => { const a = attrs(f); return [a["№"], a.Viloyat, a.Tuman, a.MFY, a.Maydon_ga, a.Perimetr_m, vertices(f, info).length, a.Turi]; }));
+        const sorted = [...fs].sort((a, b) => (a.get("№") || 0) - (b.get("№") || 0));
+        const sum = [["№", "Viloyat", "Tuman", "MFY", "Burilish nuqtalari soni", "Maydon, m²", "Maydon, ga", "Perimetr, m", "Turi"]]
+          .concat(sorted.map(f => { const a = attrs(f); return [a["№"], a.Viloyat, a.Tuman, a.MFY, vertices(f, info).length, +Math.abs(ol.sphere.getArea(f.getGeometry())).toFixed(2), a.Maydon_ga, a.Perimetr_m, a.Turi]; }));
         const pts = [[`Koordinata tizimi: ${info.name}`], [], ["Poligon №", "Nuqta №", "X", "Y", "Kenglik (WGS-84)", "Uzunlik (WGS-84)"]];
         fs.forEach(f => vertices(f, info).forEach((p, i) => pts.push([f.get("№"), i + 1, +p.x.toFixed(3), +p.y.toFixed(3), +p.ll[1].toFixed(8), +p.ll[0].toFixed(8)])));
         const s1 = XLSX.utils.aoa_to_sheet(sum), s2 = XLSX.utils.aoa_to_sheet(pts);
-        s1["!cols"] = [6, 18, 22, 26, 12, 12, 10, 14].map(w => ({ wch: w }));
+        s1["!cols"] = [6, 16, 22, 26, 12, 12, 11, 12, 14].map(w => ({ wch: w }));
         s2["!cols"] = [10, 8, 14, 14, 16, 16].map(w => ({ wch: w }));
         XLSX.utils.book_append_sheet(wb, s1, "Poligonlar");
         XLSX.utils.book_append_sheet(wb, s2, "Burilish nuqtalari");

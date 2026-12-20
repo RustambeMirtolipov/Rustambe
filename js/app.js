@@ -97,8 +97,21 @@
     document.head.appendChild(s);
   });
   let tumanLoading = null;
+  // O'zbek kirill → lotin (tuman nomlari manbada kirillcha)
+  const LAT = { а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "yo", ж: "j", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "x", ц: "ts", ч: "ch", ш: "sh", щ: "sh", ъ: "'", ь: "", ы: "i", э: "e", ю: "yu", я: "ya", ў: "o'", қ: "q", ғ: "g'", ҳ: "h" };
+  function lat(s) {
+    if (!/[\u0400-\u04FF]/.test(s || "")) return s;
+    return String(s).replace(/\s+/g, " ").replace(/[\u0400-\u04FF]/g, (ch, i, str) => {
+      const lo = ch.toLowerCase(), up = ch !== lo;
+      let r = LAT[lo] ?? ch;
+      if (lo === "е" && (i === 0 || /[\s\-аеёиоуўэюяъь]/i.test(str[i - 1]))) r = "ye";
+      return up ? (r.length > 1 && str[i + 1] && str[i + 1] === str[i + 1].toUpperCase() && /[\u0400-\u04FF]/.test(str[i + 1]) ? r.toUpperCase() : r.charAt(0).toUpperCase() + r.slice(1)) : r;
+    }).trim();
+  }
   const ensureTuman = () => tumanLoading || (tumanLoading = loadScript("data/tuman.js").then(() => {
-    adm2.getSource().addFeatures(gjFmt.readFeatures(window.UZ_TUMAN));
+    const fs = gjFmt.readFeatures(window.UZ_TUMAN);
+    fs.forEach(f => { f.set("Tuman", lat(f.get("Tuman")), true); f.set("Viloyat", lat(f.get("Viloyat")), true); });
+    adm2.getSource().addFeatures(fs);
     delete window.UZ_TUMAN;
   }).catch(e => { tumanLoading = null; throw e; }));
   adm2.on("change:visible", () => {
@@ -1092,5 +1105,5 @@
     });
   });
 
-  window.geoportal = { map, sections, toast, dialog, esc, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
+  window.geoportal = { lat, map, sections, toast, dialog, esc, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
 }

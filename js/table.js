@@ -57,7 +57,19 @@
     return v;
   }
   const GEO = { area: "Maydon, ga", len: "Uzunlik, m" };
-  let geoCol = null;
+  let geoCol = null, getters = null;
+  // Chizmalar (poligonlar) uchun ustunlar tartibi: №, Viloyat, Tuman, MFY, burilish nuqtalari, maydon, keyin qolganlari
+  const ringOf = f => { const g = f.getGeometry(); return g?.getType() === "Polygon" ? g.getCoordinates()[0] : null; };
+  const DRAW_COLS = {
+    "№": f => f.get("№") ?? "",
+    "Viloyat": f => G.lat(f.get("Viloyat") ?? ""), "Tuman": f => G.lat(f.get("Tuman") ?? ""), "MFY": f => G.lat(f.get("MFY") ?? ""),
+    "Burilish nuqtalari soni": f => { const r = ringOf(f); return r ? r.length - 1 : f.getGeometry()?.getType() === "LineString" ? f.getGeometry().getCoordinates().length : ""; },
+    "Maydon, m²": f => { const r = ringOf(f); return r ? +Math.abs(ol.sphere.getArea(f.getGeometry())).toFixed(2) : ""; },
+    "Maydon, ga": f => { const r = ringOf(f); return r ? +(Math.abs(ol.sphere.getArea(f.getGeometry())) / 1e4).toFixed(4) : ""; },
+    "Perimetr, m": f => { const r = ringOf(f); return r ? +ol.sphere.getLength(new ol.geom.LineString(r)).toFixed(2) : ""; },
+    "Uzunlik, m": f => (f.getGeometry()?.getType() === "LineString" ? +ol.sphere.getLength(f.getGeometry()).toFixed(2) : ""),
+    "Turi": f => f.get("Turi") ?? "", "Nomi": f => f.get("Nomi") ?? ""
+  };
 
   function load(s) {
     cur = s; sel = null; sortK = null; shown = PAGE;
@@ -69,13 +81,21 @@
       keys.add(k);
     }
     cols = [...keys];
+    getters = null;
+    if (s.key === "draw") {
+      const hasLine = feats.some(f => f.getGeometry()?.getType() === "LineString"), hasName = feats.some(f => f.get("Nomi"));
+      const skip = new Set(["Maydon", "Perimetr", "Uzunlik", "Burchaklar soni", "Nuqtalar soni", "Koordinata", ...Object.keys(DRAW_COLS)]);
+      cols = Object.keys(DRAW_COLS).filter(k => (k !== "Uzunlik, m" || hasLine) && (k !== "Nomi" || hasName)).concat(cols.filter(k => !skip.has(k)));
+      getters = DRAW_COLS;
+      sortK = "№"; sortDir = 1;
+    }
     const t = feats[0]?.getGeometry()?.getType() || "";
     geoCol = /Polygon/.test(t) ? GEO.area : /LineString/.test(t) ? GEO.len : null;
     // Atributda allaqachon bor bo'lsa (yoki chizmalar) — qayta qo'shilmaydi
     if (s.key === "draw" || cols.includes(geoCol)) geoCol = null;
     refresh();
   }
-  const val = (f, k) => (k === geoCol ? geomVal(f) : f.get(k));
+  const val = (f, k) => (k === geoCol ? geomVal(f) : getters?.[k] ? getters[k](f) : f.get(k));
   const shownVal = (f, k) => {
     const v = val(f, k);
     if (v == null) return "";
@@ -106,8 +126,9 @@
     const all = geoCol ? [...cols, geoCol] : cols;
     $("atCount").textContent = `${rows.length} / ${feats.length} obyekt`;
     if (!feats.length) { $("atBody").innerHTML = `<p class="at-empty">Bu qatlamda obyekt yo'q${cur?.key?.startsWith("i") ? " (yoki hali yuklanmagan — qatlamni yoqing)" : ""}.</p>`; return; }
-    const head = `<tr><th class="n">№</th>${all.map(k => `<th data-k="${esc(k)}" class="${sortK === k ? (sortDir > 0 ? "asc" : "desc") : ""}" title="Saralash">${esc(k)}</th>`).join("")}</tr>`;
-    const body = rows.slice(0, shown).map((f, i) => `<tr data-i="${i}" class="${f === sel ? "sel" : ""}"><td class="n">${i + 1}</td>${all.map(k => `<td>${esc(shownVal(f, k))}</td>`).join("")}</tr>`).join("");
+    const own = all.includes("№");
+    const head = `<tr>${own ? "" : '<th class="n">№</th>'}${all.map(k => `<th data-k="${esc(k)}" class="${sortK === k ? (sortDir > 0 ? "asc" : "desc") : ""}" title="Saralash">${esc(k)}</th>`).join("")}</tr>`;
+    const body = rows.slice(0, shown).map((f, i) => `<tr data-i="${i}" class="${f === sel ? "sel" : ""}">${own ? "" : `<td class="n">${i + 1}</td>`}${all.map(k => `<td>${esc(shownVal(f, k))}</td>`).join("")}</tr>`).join("");
     const more = rows.length > shown ? `<button class="btn ghost sm at-more" type="button" data-at="more">Yana ko'rsatish (${Math.min(PAGE, rows.length - shown)} ta; jami ${rows.length})</button>` : "";
     $("atBody").innerHTML = `<table><thead>${head}</thead><tbody>${body}</tbody></table>${more}`;
   }
@@ -172,7 +193,8 @@
   async function exportRows(kind) {
     if (!cur || !rows.length) return G.toast("Eksport qilinadigan qator yo'q", true);
     const all = geoCol ? [...cols, geoCol] : cols;
-    const aoa = [["№", ...all], ...rows.map((f, i) => [i + 1, ...all.map(k => { const v = val(f, k); return k === geoCol && v != null ? +shownVal(f, k) : v ?? ""; })])];
+    const own = all.includes("№"); // obyektning o'z raqami bo'lsa, qator raqami qo'shilmaydi
+    const aoa = [[...(own ? [] : ["№"]), ...all], ...rows.map((f, i) => [...(own ? [] : [i + 1]), ...all.map(k => { const v = val(f, k); return k === geoCol && v != null ? +shownVal(f, k) : v ?? ""; })])];
     if (kind === "csv") {
       const q = v => { const s = String(v ?? ""); return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
       return download(fname() + ".csv", new Blob(["\ufeff" + aoa.map(r => r.map(q).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
