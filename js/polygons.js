@@ -47,11 +47,18 @@
   }, true);
   const pickColor = n => colorMode?.mode === "single" ? colorMode.color : PALETTE[(n - 1) % PALETTE.length];
 
+  // Boshqa (kattaroq) poligon ichida chizilgan poligon qizg'ish rangda bo'ladi
+  const INNER = "#e53935";
+  function isInner(f) {
+    const g = f.getGeometry(), pts = g.getCoordinates()[0].slice(0, -1), a = Math.abs(g.getArea()), e = g.getExtent();
+    return polys().some(q => q !== f && Math.abs(q.getGeometry().getArea()) > a && ol.extent.containsExtent(q.getGeometry().getExtent(), e)
+      && pts.filter(c => q.getGeometry().intersectsCoordinate(c)).length >= Math.ceil(pts.length * 0.9));
+  }
   // draw.js yangi poligon tugaganda chaqiradi
   G.polyHook = f => {
     const n = nextNum();
     f.set("№", n, true);
-    f.set("__color", pickColor(n), true);
+    f.set("__color", isInner(f) ? INNER : pickColor(n), true);
     lookup(f);
   };
 
@@ -69,7 +76,7 @@
   function ensureMeta() {
     let n = nextNum(), changed = false;
     for (const f of polys()) {
-      if (!f.get("№")) { f.set("№", n, true); if (!f.get("__color")) f.set("__color", pickColor(n), true); D.relabel(f); n++; changed = true; }
+      if (!f.get("№")) { f.set("№", n, true); if (!f.get("__color")) f.set("__color", isInner(f) ? INNER : pickColor(n), true); D.relabel(f); n++; changed = true; }
       if (!f.get("Viloyat") && !pending.has(f)) lookup(f);
       // Avval kirillcha saqlangan tuman nomlari lotinga
       for (const k of ["Viloyat", "Tuman", "MFY"]) { const v = f.get(k), l = G.lat?.(v); if (v && l !== v) { f.set(k, l, true); changed = true; } }
@@ -195,6 +202,7 @@
     pop.innerHTML = `<div class="pp-h">${popFs.length === all.length ? `Hammasi · ${popFs.length} ta` : `Belgilangan · ${popFs.length} ta`}<button type="button" data-pp="x" aria-label="Yopish" title="Yopish">×</button></div>
       <div class="pp-r"><label>Rang <input type="color" value="${col}" data-pp="col"></label><button type="button" data-pp="one" class="pp-ok">Qo'llash</button></div>
       <div class="pp-r"><button type="button" data-pp="rand">Tasodifiy</button><button type="button" data-pp="pal">Palitra</button></div>
+      <div class="pp-r"><button type="button" data-pp="inner" title="Boshqa poligon ichidagi poligonlarni qizg'ish rangga bo'yash"><i class="pp-dot"></i>Ichkilari qizg'ish</button></div>
       <div class="pp-r"><label class="pp-op">Zichlik <input type="range" min="0" max="100" step="5" value="${op}" data-pp="op"><output>${op}%</output></label></div>`;
     pop.hidden = false; popBtn = btn;
     const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
@@ -206,6 +214,7 @@
     if (a === "x") return closePop();
     if (a === "rand") recolor(popFs, randColor);
     if (a === "pal") recolor(popFs, f => PALETTE[((f.get("№") || 1) - 1) % PALETTE.length]);
+    if (a === "inner") { const fs = popFs.filter(isInner); if (!fs.length) return G.toast("Boshqa poligon ichida joylashgan poligon topilmadi."); recolor(fs, () => INNER); }
     if (a === "one") recolor(popFs, () => pop.querySelector("[data-pp=col]").value);
   });
   pop.addEventListener("input", e => {
