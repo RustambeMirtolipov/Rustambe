@@ -174,8 +174,9 @@
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
   const stamp = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}_${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`; };
-  const EXTRA = ["Nomi", "Egasi", "Kadastr raqami", "Izoh"];
+  const EXTRA = ["Nomi", "Kadastr raqami", "Izoh"];
   const attrs = f => ({ ...Object.fromEntries(EXTRA.map(k => [k, String(f.get(k) ?? "")])), "№": f.get("№"), Viloyat: G.lat(f.get("Viloyat") || ""), Tuman: G.lat(f.get("Tuman") || ""), MFY: G.lat(f.get("MFY") || ""),
+    "Maydon_m2": +Math.abs(ol.sphere.getArea(f.getGeometry())).toFixed(2),
     "Maydon_ga": +(Math.abs(ol.sphere.getArea(f.getGeometry())) / 1e4).toFixed(4),
     "Perimetr_m": +ol.sphere.getLength(new ol.geom.LineString(f.getGeometry().getCoordinates()[0])).toFixed(2), Turi: f.get("Turi") || "" });
 
@@ -210,7 +211,7 @@
         const pts = [[`Koordinata tizimi: ${info.name}`], [], ["Poligon №", "Nuqta №", "X", "Y", "Kenglik (WGS-84)", "Uzunlik (WGS-84)"]];
         fs.forEach(f => vertices(f, info).forEach((p, i) => pts.push([f.get("№"), i + 1, +p.x.toFixed(3), +p.y.toFixed(3), +p.ll[1].toFixed(8), +p.ll[0].toFixed(8)])));
         const s1 = XLSX.utils.aoa_to_sheet(sum), s2 = XLSX.utils.aoa_to_sheet(pts);
-        s1["!cols"] = [6, 16, 22, 26, 12, 12, 11, 12, 14, 18, 22, 18, 30].map(w => ({ wch: w }));
+        s1["!cols"] = [6, 16, 22, 26, 12, 12, 11, 12, 14, 18, 18, 30].map(w => ({ wch: w }));
         s2["!cols"] = [10, 8, 14, 14, 16, 16].map(w => ({ wch: w }));
         XLSX.utils.book_append_sheet(wb, s1, "Poligonlar");
         XLSX.utils.book_append_sheet(wb, s2, "Burilish nuqtalari");
@@ -255,8 +256,8 @@
       o += recLen(r);
     });
     // DBF
-    const F = [["NOMER", "N", 6, 0], ["VILOYAT", "C", 60, 0], ["TUMAN", "C", 80, 0], ["MFY", "C", 100, 0], ["MAYDON_GA", "N", 16, 4], ["PERIMETR", "N", 16, 2], ["TURI", "C", 30, 0], ["NOMI", "C", 80, 0], ["EGASI", "C", 100, 0], ["KADASTR", "C", 40, 0], ["IZOH", "C", 200, 0]];
-    const vals = items.map(it => [it.attrs["№"], it.attrs.Viloyat, it.attrs.Tuman, it.attrs.MFY, it.attrs.Maydon_ga, it.attrs.Perimetr_m, it.attrs.Turi, ...EXTRA.map(k => it.attrs[k])]);
+    const F = [["NOMER", "N", 6, 0], ["VILOYAT", "C", 60, 0], ["TUMAN", "C", 80, 0], ["MFY", "C", 100, 0], ["MAYDON_M2", "N", 16, 2], ["MAYDON_GA", "N", 16, 4], ["PERIMETR", "N", 16, 2], ["TURI", "C", 30, 0], ["NOMI", "C", 80, 0], ["KADASTR", "C", 40, 0], ["IZOH", "C", 200, 0]];
+    const vals = items.map(it => [it.attrs["№"], it.attrs.Viloyat, it.attrs.Tuman, it.attrs.MFY, it.attrs.Maydon_m2, it.attrs.Maydon_ga, it.attrs.Perimetr_m, it.attrs.Turi, ...EXTRA.map(k => it.attrs[k])]);
     const enc = new TextEncoder(), recSize = 1 + F.reduce((s, f) => s + f[2], 0), hLen = 32 + F.length * 32 + 1;
     const dbf = new Uint8Array(hLen + recSize * items.length + 1), dv = new DataView(dbf.buffer);
     const d = new Date();

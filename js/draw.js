@@ -91,7 +91,7 @@
     src.clear();
     const all = fmt.readFeatures(s || '{"type":"FeatureCollection","features":[]}'), fs = dedupe(all);
     dupes += all.length - fs.length;
-    fs.forEach(relabel);
+    fs.forEach(f => { f.unset("Egasi", true); relabel(f); }); // shaxsiy ma'lumot saqlanmaydi
     src.addFeatures(fs);
     restoring = false;
   }
@@ -184,7 +184,7 @@
         + (G.polyExport && poly ? B("shp", ".shp", "Tanlangan poligon(lar)ni Shapefile (.shp, zip) qilib yuklab olish") : "")
         + (G.objTools && lin ? B("cat", "Katalog", "Burilish nuqtalari katalogi: X, Y, tomon uzunligi, direksion burchak (Excel yoki PDF)") : "")
         + (G.objTools ? B("buf", "Bufer", "Tanlangan obyekt atrofida belgilangan masofada bufer zona (poligon) yasash") : "")
-        + (G.objTools ? B("attr", "Atribut", "Nomi, egasi, kadastr raqami, izoh") : "")
+        + (G.objTools ? B("attr", "Atribut", "Nomi, kadastr raqami, izoh") : "")
         + (G.objTools && types.size && !(types.size === 1 && types.has("Point")) ? B("style", "Rang", "Chegara va zalivka rangini alohida o'zgartirish") : "")
         + `<button type="button" data-sc="del" class="sc-del">O'chirish</button><button type="button" data-sc="none">Bekor</button>`;
     }

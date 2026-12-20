@@ -1,5 +1,5 @@
 /* Tanlangan obyekt uchun asboblar (tanlov paneli): burilish nuqtalari katalogi, bufer zona,
-   atributlar (nomi, egasi, kadastr raqami, izoh) va chegara/zalivka ranglari alohida. */
+   atributlar (nomi, kadastr raqami, izoh) va chegara/zalivka ranglari alohida. */
 {
   const G = window.geoportal, D = G.draw, esc = G.esc;
   if (!D) throw new Error("draw.js kerak");
@@ -70,7 +70,7 @@
     try { r.v === "xlsx" ? await catXlsx(fs, info) : await catPdf(fs, info); }
     catch (e) { console.error(e); G.toast("Katalog xatosi: " + esc(e.message), true); }
   }
-  const meta = f => [["Viloyat", f.get("Viloyat")], ["Tuman", f.get("Tuman")], ["MFY", f.get("MFY")], ["Nomi", f.get("Nomi")], ["Egasi", f.get("Egasi")], ["Kadastr raqami", f.get("Kadastr raqami")], ["Izoh", f.get("Izoh")]]
+  const meta = f => [["Viloyat", f.get("Viloyat")], ["Tuman", f.get("Tuman")], ["MFY", f.get("MFY")], ["Nomi", f.get("Nomi")], ["Kadastr raqami", f.get("Kadastr raqami")], ["Izoh", f.get("Izoh")]]
     .filter(([, v]) => v && v !== "—").map(([k, v]) => [k, G.lat(String(v))]);
 
   async function catXlsx(fs, info) {
@@ -181,7 +181,7 @@
   }
 
   /* ---------- 3. Atributlar ---------- */
-  const FIELDS = [["Nomi", "Masalan: Paxta maydoni"], ["Egasi", "F.I.Sh. yoki tashkilot"], ["Kadastr raqami", "Masalan: 10:01:01:01:01:0001"], ["Izoh", ""]];
+  const FIELDS = [["Nomi", "Masalan: Paxta maydoni"], ["Kadastr raqami", "Masalan: 10:01:01:01:01:0001"], ["Izoh", ""]];
   async function attr(sel) {
     if (!canDraw()) return G.toast("Atributlarni o'zgartirish Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
     if (!sel.length) return;
@@ -189,7 +189,7 @@
     const html = `<p>${sel.length === 1 ? esc(titleOf(sel[0], 0)) : `${sel.length} ta obyekt — faqat o'zgartirilgan maydonlar yoziladi`}</p>` + FIELDS.map(([k, ph], i) => {
       const v = common(k), id = "obF" + i, attrs = `id="${id}" data-k="${esc(k)}" class="ob-in" placeholder="${v === null ? "(har xil)" : esc(ph)}"`;
       return `<label for="${id}">${k}</label>${k === "Izoh" ? `<textarea ${attrs} rows="3">${esc(v ?? "")}</textarea>` : `<input ${attrs} type="text" value="${esc(v ?? "")}">`}`;
-    }).join("") + `<p class="ob-note">Egasi — shaxsiy ma'lumot: serverga saqlanadi va chizmalaringizni ko'ra oladigan ruxsatli foydalanuvchilarga ko'rinadi.</p>`;
+    }).join("") + `<p class="ob-note">Shaxsiy ma'lumot (F.I.Sh., pasport, JShShIR, manzil) yozmang — atributlar ruxsatli foydalanuvchilarga ko'rinadi.</p>`;
     const dirty = new Set();
     const p = modal("Atributlar", html, [["cancel", "Yopish", "ghost"], ["ok", "Saqlash"]]);
     modal.cur.addEventListener("input", e => e.target.dataset.k && dirty.add(e.target.dataset.k));
