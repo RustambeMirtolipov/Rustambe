@@ -478,28 +478,26 @@ body:not(.can-draw) .pl-del,body:not(.can-draw) .pl-col{display:none}
 #dlgText{white-space:pre-line}
 
 /* Yer hisoboti */
-.rp-def{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 6px 8px;font-size:12px;color:var(--muted)}
-.rp-def .rp-link{min-width:0;max-width:55%;overflow:hidden;text-overflow:ellipsis}
 .rp-link{font:600 12px "Red Hat Text",system-ui,sans-serif;color:var(--accent);background:transparent;border:1px solid var(--accent);border-radius:7px;padding:2px 8px;min-height:26px;cursor:pointer;white-space:nowrap}
 .rp-link:hover{background:var(--accent);color:#fff}
-.rp-t{margin:0 2px 2px 4px;border-radius:8px}
-.rp-h{display:flex;align-items:center;gap:6px;width:100%;text-align:left;font:13px "Red Hat Text",system-ui,sans-serif;color:var(--ink);background:transparent;border:0;border-radius:8px;padding:5px 4px;cursor:pointer;min-height:34px}
+.rp-t{margin:0 2px 0 4px;border-radius:7px}
+.rp-h{display:flex;align-items:center;gap:6px;width:100%;text-align:left;font:12.5px "Red Hat Text",system-ui,sans-serif;color:var(--ink);background:transparent;border:0;border-radius:7px;padding:2px 4px;cursor:pointer;min-height:28px}
 .rp-h:hover{background:var(--hover)}
 .rp-t.collapsed .g-caret{transform:rotate(-90deg)}
 .rp-h .g-caret{flex:none;width:16px;height:16px;transition:transform .15s}
 .rp-h i{width:12px;height:12px;border-radius:3px;background:var(--tc);flex:none}
-.rp-n{flex:1;min-width:0;line-height:1.25}
+.rp-n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rp-v{text-align:right;font-weight:700;white-space:nowrap;font-size:12.5px}
-.rp-v small{display:block;font-weight:400;color:var(--muted);font-size:11px}
-.rp-body{padding:0 2px 6px 12px;border-left:3px solid var(--tc);margin-left:10px}
-.rp-src{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:12.5px;border-bottom:1px solid var(--line)}
+.rp-v small{font-weight:400;color:var(--muted);font-size:11px}
+.rp-body{padding:0 2px 4px 8px;border-left:3px solid var(--tc);margin-left:10px}
+.rp-src{display:flex;align-items:center;gap:4px;padding:1px 0;font-size:12px;border-bottom:1px solid var(--line)}
 .rp-src:last-child{border-bottom:0}
-.rp-st{flex:1;min-width:0;overflow-wrap:anywhere}
-.rp-st small{display:block;color:var(--muted);font-size:11px}
+.rp-st{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rp-st small{color:var(--muted);font-size:11px;margin-left:4px}
 .rp-sv{white-space:nowrap;font-weight:600;color:var(--ink)}
 .rp-src button:not(.rp-link){background:transparent;border:0;color:var(--muted);cursor:pointer;padding:2px;border-radius:6px;min-width:24px;min-height:24px;font-size:16px;line-height:1}
 .rp-src button:not(.rp-link):hover{color:var(--accent);background:var(--hover)}
-.rp-tot{display:flex;justify-content:space-between;padding:6px 8px;margin:2px 2px 4px 4px;border-top:2px solid var(--line);font-size:13px}
+.rp-tot{display:flex;justify-content:space-between;padding:4px 8px;margin:2px 2px 4px 4px;border-top:2px solid var(--line);font-size:13px}
 .rp-free{margin:4px 2px 4px 6px;padding:6px 8px;border:1px dashed var(--line);border-radius:8px}
 .rp-fh{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:2px}
 .rp-hint{font-size:11.5px}
