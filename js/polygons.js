@@ -141,8 +141,12 @@
   G.TOIFA = TOIFA;
   const tIdx = name => TOIFA.findIndex(t => t.name === name);
   const parentOf = (f, list) => f.get(PARENT) == null ? null : (list || polys()).find(p => p.get(PARENT) == null && +p.get("№") === +f.get(PARENT));
-  const toifaOf = (f, list) => f.get(TK) || parentOf(f, list)?.get(TK) || "";
-  const toifaItems = cur => [...TOIFA.map((t, i) => ({ value: String(i), label: `${i + 1}. ${t.name}` })), { value: "-", label: "Toifasiz (olib tashlash)", cls: "off" }];
+  // Toifa berilmagan chizmalar standart toifada hisoblanadi (Yer hisoboti bo'limida o'zgartiriladi; boshlang'ich — aholi punktlari)
+  const defToifa = () => { const i = store.get("defToifa", 1); return TOIFA[i]?.name || ""; };
+  G.toifaDefault = () => store.get("defToifa", 1);
+  const toifaOf = (f, list) => f.get(TK) || parentOf(f, list)?.get(TK) || defToifa();
+  G.polyToifaOf = f => toifaOf(f);
+  const toifaItems = cur => [...TOIFA.map((t, i) => ({ value: String(i), label: `${i + 1}. ${t.name}` })), { value: "-", label: "Standart toifa (Yer hisoboti sozlamasi)", cls: "off" }];
   // Toifa berish: faqat asosiy poligonlarga (binolar asosiy poligon toifasida), rang toifa rangiga
   function setToifa(fs, v) {
     if (!document.body.classList.contains("can-draw")) return G.toast("Toifa berish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
@@ -151,7 +155,7 @@
     const t = TOIFA[+v];
     mains.forEach(f => { if (t) { f.set(TK, t.name, true); f.set("__color", t.color, true); f.unset("__stroke", true); f.unset("__fill", true); } else f.unset(TK, true); });
     D.layer.changed(); D.save();
-    G.toast(t ? `${mains.length} ta poligon: ${t.short}` : `${mains.length} ta poligondan toifa olib tashlandi`);
+    G.toast(t ? `${mains.length} ta poligon: ${t.short}` : `${mains.length} ta poligon standart toifaga qaytarildi`);
   }
   G.polySetToifa = setToifa;
   let tFilter = null;
@@ -176,7 +180,7 @@
         const v = vertices(f, info), ptsOpen = openPts.has(String(n));
         body = `<div class="pl-body"><table class="pl-t">
           <tr><td>${child ? "Bino raqami" : "Poligon raqami"}</td><td>№${n}${child ? ` (№${f.get(PARENT)} ichida)` : ""}</td></tr>
-          <tr><td>Yer toifasi</td><td>${child ? esc(toifaOf(f, list) || "—") : `<button type="button" class="pl-tbtn" data-pact="toifa1" title="Yer toifasini tanlash">${tf >= 0 ? `<i style="background:${TOIFA[tf].color}"></i>` : ""}${esc(f.get(TK) || "Tanlang…")}</button>`}</td></tr>
+          <tr><td>Yer toifasi</td><td>${child ? esc(toifaOf(f, list) || "—") : `<button type="button" class="pl-tbtn" data-pact="toifa1" title="Yer toifasini tanlash">${tf >= 0 ? `<i style="background:${TOIFA[tf].color}"></i>` : ""}${esc(toifaOf(f, list) || "Tanlang…")}${f.get(TK) ? "" : " <small>(standart)</small>"}</button>`}</td></tr>
           <tr><td>Viloyat</td><td>${esc(f.get("Viloyat") ?? "aniqlanmoqda…")}</td></tr>
           <tr><td>Tuman</td><td>${esc(f.get("Tuman") ?? "aniqlanmoqda…")}</td></tr>
           <tr><td>MFY</td><td>${esc(f.get("MFY") ?? "aniqlanmoqda…")}</td></tr>
@@ -198,8 +202,8 @@
     const mains = list.filter(f => f.get(PARENT) == null), blds = list.filter(f => f.get(PARENT) != null);
     const mA = mains.reduce((s, f) => s + areaM2(f), 0), bA = blds.reduce((s, f) => s + areaM2(f), 0);
     const hadFocus = document.activeElement && document.activeElement.classList.contains("pl-q");
-    const tStat = TOIFA.map((t, i) => { const fs = mains.filter(f => f.get(TK) === t.name); return { i, n: fs.length, a: fs.reduce((s, f) => s + areaM2(f), 0) }; }).filter(x => x.n);
-    const noT = mains.filter(f => tIdx(f.get(TK)) < 0);
+    const tStat = TOIFA.map((t, i) => { const fs = mains.filter(f => toifaOf(f, list) === t.name); return { i, n: fs.length, a: fs.reduce((s, f) => s + areaM2(f), 0) }; }).filter(x => x.n);
+    const noT = mains.filter(f => tIdx(toifaOf(f, list)) < 0);
     if (tFilter != null && tFilter !== "-1" && !tStat.some(x => String(x.i) === tFilter)) tFilter = null;
     const chips = tStat.length ? `<div class="pl-tf" role="group" aria-label="Yer toifasi bo'yicha saralash">${tStat.map(x => `<button type="button" data-pact="tf" data-t="${x.i}" aria-pressed="${tFilter === String(x.i)}" style="--tc:${TOIFA[x.i].color}" title="${esc(TOIFA[x.i].name)}: ${x.n} ta, ${fmtA(x.a)}"><i></i>${esc(TOIFA[x.i].short.split(",")[0])} <b>${x.n}</b></button>`).join("")}${noT.length ? `<button type="button" data-pact="tf" data-t="-1" aria-pressed="${tFilter === "-1"}" style="--tc:transparent" title="Toifa berilmagan poligonlar"><i></i>Toifasiz <b>${noT.length}</b></button>` : ""}</div>` : "";
     const summary = chips + `<div class="pl-sum" title="Binolar maydoni asosiy poligonlar maydoniga nisbatan — qurilish zichligi"><span><b>${mains.length}</b> poligon · ${fmtA(mA)}</span>${blds.length ? `<span><b>${blds.length}</b> bino · ${fmtA(bA)}${mA ? ` · zichlik ${(bA / mA * 100).toFixed(1)} %` : ""}</span>` : ""}</div>`;
@@ -220,6 +224,7 @@
         : `<p class="hint">Poligon chizish uchun o'ngdagi poligon, to'rtburchak, kvadrat yoki doira asbobini tanlang.</p>`}
       </div></div>`;
     applyQuery();
+    G.repRender && setTimeout(G.repRender, 0);
     if (hadFocus) { const i = wrap.querySelector(".pl-q"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
   }
 
