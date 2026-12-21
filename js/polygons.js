@@ -126,13 +126,42 @@
     return { n: ch.length, area: b, pct: a ? b / a * 100 : 0 };
   }
   G.polyBStat = bStat;
+
+  // Yer toifalari (O'zbekiston Respublikasi Yer kodeksi, 8-modda)
+  const TK = "Yer toifasi";
+  const TOIFA = [
+    { name: "Qishloq xo'jaligiga mo'ljallangan yerlar", short: "Qishloq xo'jaligi", color: "#d4a017" },
+    { name: "Aholi punktlarining yerlari", short: "Aholi punktlari", color: "#ef6c00" },
+    { name: "Sanoat, transport, aloqa, mudofaa va boshqa maqsadlarga mo'ljallangan yerlar", short: "Sanoat, transport, aloqa, mudofaa", color: "#7b5cc4" },
+    { name: "Tabiatni muhofaza qilish, sog'lomlashtirish, rekreatsiya maqsadlariga mo'ljallangan yerlar", short: "Tabiatni muhofaza, rekreatsiya", color: "#43a047" },
+    { name: "Tarixiy-madaniy ahamiyatga molik yerlar", short: "Tarixiy-madaniy", color: "#8d5524" },
+    { name: "O'rmon fondi yerlari", short: "O'rmon fondi", color: "#1b5e20" },
+    { name: "Suv fondi yerlari", short: "Suv fondi", color: "#1e88e5" },
+    { name: "Zaxira yerlar", short: "Zaxira", color: "#9e9e9e" }];
+  G.TOIFA = TOIFA;
+  const tIdx = name => TOIFA.findIndex(t => t.name === name);
+  const parentOf = (f, list) => f.get(PARENT) == null ? null : (list || polys()).find(p => p.get(PARENT) == null && +p.get("№") === +f.get(PARENT));
+  const toifaOf = (f, list) => f.get(TK) || parentOf(f, list)?.get(TK) || "";
+  const toifaItems = cur => [...TOIFA.map((t, i) => ({ value: String(i), label: `${i + 1}. ${t.name}` })), { value: "-", label: "Toifasiz (olib tashlash)", cls: "off" }];
+  // Toifa berish: faqat asosiy poligonlarga (binolar asosiy poligon toifasida), rang toifa rangiga
+  function setToifa(fs, v) {
+    if (!document.body.classList.contains("can-draw")) return G.toast("Toifa berish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
+    const list = polys(), mains = [...new Set(fs.map(f => f.get(PARENT) == null ? f : parentOf(f, list)).filter(Boolean))];
+    if (!mains.length) return;
+    const t = TOIFA[+v];
+    mains.forEach(f => { if (t) { f.set(TK, t.name, true); f.set("__color", t.color, true); f.unset("__stroke", true); f.unset("__fill", true); } else f.unset(TK, true); });
+    D.layer.changed(); D.save();
+    G.toast(t ? `${mains.length} ta poligon: ${t.short}` : `${mains.length} ta poligondan toifa olib tashlandi`);
+  }
+  G.polySetToifa = setToifa;
+  let tFilter = null;
   let query = "";
-  const qText = f => ["№" + f.get("№"), f.get("№"), f.get("Nomi"), f.get("Kadastr raqami"), f.get("MFY"), f.get("Tuman"), f.get("Izoh")].filter(v => v != null && v !== "").join(" ").toLowerCase();
+  const qText = (f, list) => ["№" + f.get("№"), f.get("№"), toifaOf(f, list), f.get("Nomi"), f.get("Kadastr raqami"), f.get("MFY"), f.get("Tuman"), f.get("Izoh")].filter(v => v != null && v !== "").join(" ").toLowerCase();
   function applyQuery() {
     const q = query.trim().toLowerCase(), items = wrap.querySelectorAll(".pl-item");
     let shown = 0;
-    items.forEach(el => { const ok = !q || q.split(/\s+/).every(w => el.dataset.q.includes(w)); el.hidden = !ok; if (ok) shown++; });
-    const c = wrap.querySelector(".pl-qn"); if (c) c.textContent = q ? `${shown}/${items.length}` : "";
+    items.forEach(el => { const ok = (!q || q.split(/\s+/).every(w => el.dataset.q.includes(w))) && (tFilter == null || el.dataset.t === tFilter); el.hidden = !ok; if (ok) shown++; });
+    const c = wrap.querySelector(".pl-qn"); if (c) c.textContent = q || tFilter != null ? `${shown}/${items.length}` : "";
   }
 
   function render() {
@@ -141,12 +170,13 @@
     const info = infoFor(list);
     const allOn = list.length && list.every(f => checked.has(ol.util.getUid(f)));
     const rows = list.map(f => {
-      const id = ol.util.getUid(f), n = f.get("№"), col = f.get("__stroke") || f.get("__color") || "#e0115f", fcol = f.get("__fill") || f.get("__color") || "#e0115f", isOpen = open.has(String(n)), child = f.get(PARENT) != null;
+      const id = ol.util.getUid(f), n = f.get("№"), col = f.get("__stroke") || f.get("__color") || "#e0115f", fcol = f.get("__fill") || f.get("__color") || "#e0115f", isOpen = open.has(String(n)), child = f.get(PARENT) != null, tf = tIdx(toifaOf(f, list));
       let body = "";
       if (isOpen) {
         const v = vertices(f, info), ptsOpen = openPts.has(String(n));
         body = `<div class="pl-body"><table class="pl-t">
           <tr><td>${child ? "Bino raqami" : "Poligon raqami"}</td><td>№${n}${child ? ` (№${f.get(PARENT)} ichida)` : ""}</td></tr>
+          <tr><td>Yer toifasi</td><td>${child ? esc(toifaOf(f, list) || "—") : `<button type="button" class="pl-tbtn" data-pact="toifa1" title="Yer toifasini tanlash">${tf >= 0 ? `<i style="background:${TOIFA[tf].color}"></i>` : ""}${esc(f.get(TK) || "Tanlang…")}</button>`}</td></tr>
           <tr><td>Viloyat</td><td>${esc(f.get("Viloyat") ?? "aniqlanmoqda…")}</td></tr>
           <tr><td>Tuman</td><td>${esc(f.get("Tuman") ?? "aniqlanmoqda…")}</td></tr>
           <tr><td>MFY</td><td>${esc(f.get("MFY") ?? "aniqlanmoqda…")}</td></tr>
@@ -157,10 +187,10 @@
           ${ptsOpen ? `<div class="scroll"><table class="pl-xy"><tr><th>№</th><th>X</th><th>Y</th></tr>${v.map((p, i) => `<tr><td>${i + 1}</td><td>${p.x.toFixed(2)}</td><td>${p.y.toFixed(2)}</td></tr>`).join("")}</table></div>` : ""}
         </div>`;
       }
-      return `<div class="pl-item ${isOpen ? "" : "collapsed"}${child ? " pl-child" : ""}" data-id="${id}" data-n="${n}" data-q="${esc(qText(f))}">
+      return `<div class="pl-item ${isOpen ? "" : "collapsed"}${child ? " pl-child" : ""}" data-id="${id}" data-n="${n}" data-q="${esc(qText(f, list).toLowerCase())}" data-t="${tf}">
         <div class="pl-row">
           <input type="checkbox" data-pact="chk" ${checked.has(id) ? "checked" : ""} aria-label="№${n} ni belgilash">
-          <button class="pl-open" data-pact="open" aria-expanded="${isOpen}">${CARET}<i class="swatch" style="border-color:${col};background:${D.rgba(fcol, Math.max(0.15, f.get("__fillOp") ?? 0.27))}"></i><b>№${n}</b><span>${esc(f.get("Maydon") || "")}</span></button>
+          <button class="pl-open" data-pact="open" aria-expanded="${isOpen}">${CARET}<i class="swatch" style="border-color:${col};background:${D.rgba(fcol, Math.max(0.15, f.get("__fillOp") ?? 0.27))}"></i><b>№${n}</b>${tf >= 0 && !child ? `<em class="pl-tg" style="--tc:${TOIFA[tf].color}" title="${esc(TOIFA[tf].name)}">${tf + 1}</em>` : ""}<span>${esc(f.get("Maydon") || "")}</span></button>
           <div class="i-tools"><button data-pact="zoom" title="Poligonga yaqinlashish" aria-label="Yaqinlashish">${IZOOM}</button><button data-pact="del" title="O'chirish" aria-label="O'chirish">${IDEL}</button></div>
         </div>${body}</div>`;
     }).join("");
@@ -168,7 +198,11 @@
     const mains = list.filter(f => f.get(PARENT) == null), blds = list.filter(f => f.get(PARENT) != null);
     const mA = mains.reduce((s, f) => s + areaM2(f), 0), bA = blds.reduce((s, f) => s + areaM2(f), 0);
     const hadFocus = document.activeElement && document.activeElement.classList.contains("pl-q");
-    const summary = `<div class="pl-sum" title="Binolar maydoni asosiy poligonlar maydoniga nisbatan — qurilish zichligi"><span><b>${mains.length}</b> poligon · ${fmtA(mA)}</span>${blds.length ? `<span><b>${blds.length}</b> bino · ${fmtA(bA)}${mA ? ` · zichlik ${(bA / mA * 100).toFixed(1)} %` : ""}</span>` : ""}</div>`;
+    const tStat = TOIFA.map((t, i) => { const fs = mains.filter(f => f.get(TK) === t.name); return { i, n: fs.length, a: fs.reduce((s, f) => s + areaM2(f), 0) }; }).filter(x => x.n);
+    const noT = mains.filter(f => tIdx(f.get(TK)) < 0);
+    if (tFilter != null && tFilter !== "-1" && !tStat.some(x => String(x.i) === tFilter)) tFilter = null;
+    const chips = tStat.length ? `<div class="pl-tf" role="group" aria-label="Yer toifasi bo'yicha saralash">${tStat.map(x => `<button type="button" data-pact="tf" data-t="${x.i}" aria-pressed="${tFilter === String(x.i)}" style="--tc:${TOIFA[x.i].color}" title="${esc(TOIFA[x.i].name)}: ${x.n} ta, ${fmtA(x.a)}"><i></i>${esc(TOIFA[x.i].short.split(",")[0])} <b>${x.n}</b></button>`).join("")}${noT.length ? `<button type="button" data-pact="tf" data-t="-1" aria-pressed="${tFilter === "-1"}" style="--tc:transparent" title="Toifa berilmagan poligonlar"><i></i>Toifasiz <b>${noT.length}</b></button>` : ""}</div>` : "";
+    const summary = chips + `<div class="pl-sum" title="Binolar maydoni asosiy poligonlar maydoniga nisbatan — qurilish zichligi"><span><b>${mains.length}</b> poligon · ${fmtA(mA)}</span>${blds.length ? `<span><b>${blds.length}</b> bino · ${fmtA(bA)}${mA ? ` · zichlik ${(bA / mA * 100).toFixed(1)} %` : ""}</span>` : ""}</div>`;
     wrap.innerHTML = `<div class="group ${collapsed ? "collapsed" : ""}">
       <div class="g-head" data-pact="toggle" role="button" tabindex="0" aria-expanded="${!collapsed}">${CARET}
         <span class="g-icon" style="background:#7a5af8">PL</span><span class="g-title">Poligonlar</span><span class="g-count">${list.length || ""}</span>
@@ -177,7 +211,7 @@
         ${list.length ? `<div class="pl-bar">
           <label class="h-chk"><input type="checkbox" data-pact="all" ${allOn ? "checked" : ""}> Hammasi</label>
           <span class="pl-sel">${sel ? `${sel} ta belgilangan` : "belgilanmasa — hammasi"}</span>
-          <span class="pl-acts"><button class="pl-ic pl-topo" data-pact="topo" title="Topologiya: ustma-ust tushgan poligonlarni tekshirish (dopusk 1%)" aria-label="Topologiyani tekshirish"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/><path d="M10 10h4v4h-4z" fill="currentColor" stroke="none"/></svg></button><button class="pl-ic pl-col" data-pact="recolor" title="Rang va shaffoflik: ${sel ? "belgilanganlar" : "hammasi"}" aria-label="Poligonlar rangi">${IPAL}</button>
+          <span class="pl-acts"><button class="pl-ic pl-topo" data-pact="topo" title="Topologiya: ustma-ust tushgan poligonlarni tekshirish (dopusk 1%)" aria-label="Topologiyani tekshirish"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/><path d="M10 10h4v4h-4z" fill="currentColor" stroke="none"/></svg></button><button class="pl-ic pl-toifa" data-pact="toifa" title="Yer toifasi: ${sel ? "belgilanganlarga" : "avval poligonlarni belgilang"}" aria-label="Yer toifasini berish"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7l9-4 9 4-9 4-9-4Z"/><path d="M3 12l9 4 9-4M3 17l9 4 9-4"/></svg></button><button class="pl-ic pl-col" data-pact="recolor" title="Rang va shaffoflik: ${sel ? "belgilanganlar" : "hammasi"}" aria-label="Poligonlar rangi">${IPAL}</button>
           ${sel ? `<button class="pl-ic pl-del" data-pact="delsel" title="Belgilangan ${sel} ta poligonni o'chirish" aria-label="Belgilangan ${sel} ta poligonni o'chirish">${IDEL}<b>${sel}</b></button>` : ""}</span></div>
           <div class="pl-exp"><button data-pact="kml">.kml</button><button data-pact="shp">.shp</button><button data-pact="xlsx">Excel</button></div>
           ${summary}
@@ -203,6 +237,9 @@
     if (a === "delsel") return delChecked(true);
     if (a === "recolor") return recolorMenu(t);
     if (a === "topo") return G.topoAll?.();
+    if (a === "toifa") { const fs = polys().filter(p => checked.has(ol.util.getUid(p))); if (!fs.length) return G.toast("Avval ro'yxatda poligonlarni belgilang (✓), keyin toifani tanlang."); return G.openDd(t, toifaItems(), null, v => setToifa(fs, v === "-" ? -1 : v)); }
+    if (a === "toifa1" && f) return G.openDd(t, toifaItems(), String(tIdx(f.get(TK))), v => setToifa([f], v === "-" ? -1 : v));
+    if (a === "tf") { tFilter = tFilter === t.dataset.t ? null : t.dataset.t; return render(); }
     if (a === "kml" || a === "shp" || a === "xlsx") return exportSel(a);
   });
   wrap.addEventListener("change", e => {
@@ -284,7 +321,7 @@
   const attrs = f => ({ ...Object.fromEntries(EXTRA.map(k => [k, String(f.get(k) ?? "")])), "№": f.get("№"), Viloyat: G.lat(f.get("Viloyat") || ""), Tuman: G.lat(f.get("Tuman") || ""), MFY: G.lat(f.get("MFY") || ""),
     "Maydon_m2": +Math.abs(ol.sphere.getArea(f.getGeometry())).toFixed(2),
     "Maydon_ga": +(Math.abs(ol.sphere.getArea(f.getGeometry())) / 1e4).toFixed(4),
-    "Perimetr_m": +ol.sphere.getLength(new ol.geom.LineString(f.getGeometry().getCoordinates()[0])).toFixed(2), Turi: f.get("Turi") || "" });
+    "Perimetr_m": +ol.sphere.getLength(new ol.geom.LineString(f.getGeometry().getCoordinates()[0])).toFixed(2), Turi: f.get("Turi") || "", [TK]: toifaOf(f) });
 
   function exportSel(kind) {
     const all = polys();
@@ -312,12 +349,12 @@
         if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"); }
         const wb = XLSX.utils.book_new();
         const sorted = [...fs].sort(cmp);
-        const sum = [["№", "Viloyat", "Tuman", "MFY", "Burilish nuqtalari soni", "Maydon, m²", "Maydon, ga", "Perimetr, m", "Turi", "Binolar soni", "Binolar maydoni, m²", "Qurilish zichligi, %", ...EXTRA]]
-          .concat(sorted.map(f => { const a = attrs(f), b = bStat(f); return [a["№"], a.Viloyat, a.Tuman, a.MFY, vertices(f, info).length, +areaM2(f).toFixed(2), a.Maydon_ga, a.Perimetr_m, a.Turi, b ? b.n : "", b ? +b.area.toFixed(2) : "", b ? +b.pct.toFixed(2) : "", ...EXTRA.map(k => a[k])]; }));
+        const sum = [["№", "Viloyat", "Tuman", "MFY", "Burilish nuqtalari soni", "Maydon, m²", "Maydon, ga", "Perimetr, m", "Turi", "Yer toifasi", "Binolar soni", "Binolar maydoni, m²", "Qurilish zichligi, %", ...EXTRA]]
+          .concat(sorted.map(f => { const a = attrs(f), b = bStat(f); return [a["№"], a.Viloyat, a.Tuman, a.MFY, vertices(f, info).length, +areaM2(f).toFixed(2), a.Maydon_ga, a.Perimetr_m, a.Turi, a[TK], b ? b.n : "", b ? +b.area.toFixed(2) : "", b ? +b.pct.toFixed(2) : "", ...EXTRA.map(k => a[k])]; }));
         const pts = [[`Koordinata tizimi: ${info.name}`], [], ["Poligon №", "Nuqta №", "X", "Y", "Kenglik (WGS-84)", "Uzunlik (WGS-84)"]];
         fs.forEach(f => vertices(f, info).forEach((p, i) => pts.push([f.get("№"), i + 1, +p.x.toFixed(3), +p.y.toFixed(3), +p.ll[1].toFixed(8), +p.ll[0].toFixed(8)])));
         const s1 = XLSX.utils.aoa_to_sheet(sum), s2 = XLSX.utils.aoa_to_sheet(pts);
-        s1["!cols"] = [8, 16, 22, 26, 12, 12, 11, 12, 14, 10, 14, 12, 18, 18, 30].map(w => ({ wch: w }));
+        s1["!cols"] = [8, 16, 22, 26, 12, 12, 11, 12, 14, 34, 10, 14, 12, 18, 18, 30].map(w => ({ wch: w }));
         s2["!cols"] = [10, 8, 14, 14, 16, 16].map(w => ({ wch: w }));
         XLSX.utils.book_append_sheet(wb, s1, "Poligonlar");
         XLSX.utils.book_append_sheet(wb, s2, "Burilish nuqtalari");
@@ -362,8 +399,8 @@
       o += recLen(r);
     });
     // DBF
-    const F = [["NOMER", "C", 12, 0], ["VILOYAT", "C", 60, 0], ["TUMAN", "C", 80, 0], ["MFY", "C", 100, 0], ["MAYDON_M2", "N", 16, 2], ["MAYDON_GA", "N", 16, 4], ["PERIMETR", "N", 16, 2], ["TURI", "C", 30, 0], ["NOMI", "C", 80, 0], ["KADASTR", "C", 40, 0], ["IZOH", "C", 200, 0]];
-    const vals = items.map(it => [it.attrs["№"], it.attrs.Viloyat, it.attrs.Tuman, it.attrs.MFY, it.attrs.Maydon_m2, it.attrs.Maydon_ga, it.attrs.Perimetr_m, it.attrs.Turi, ...EXTRA.map(k => it.attrs[k])]);
+    const F = [["NOMER", "C", 12, 0], ["VILOYAT", "C", 60, 0], ["TUMAN", "C", 80, 0], ["MFY", "C", 100, 0], ["MAYDON_M2", "N", 16, 2], ["MAYDON_GA", "N", 16, 4], ["PERIMETR", "N", 16, 2], ["TURI", "C", 30, 0], ["YER_TOIFA", "C", 120, 0], ["NOMI", "C", 80, 0], ["KADASTR", "C", 40, 0], ["IZOH", "C", 200, 0]];
+    const vals = items.map(it => [it.attrs["№"], it.attrs.Viloyat, it.attrs.Tuman, it.attrs.MFY, it.attrs.Maydon_m2, it.attrs.Maydon_ga, it.attrs.Perimetr_m, it.attrs.Turi, it.attrs[TK], ...EXTRA.map(k => it.attrs[k])]);
     const enc = new TextEncoder(), recSize = 1 + F.reduce((s, f) => s + f[2], 0), hLen = 32 + F.length * 32 + 1;
     const dbf = new Uint8Array(hLen + recSize * items.length + 1), dv = new DataView(dbf.buffer);
     const d = new Date();
