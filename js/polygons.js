@@ -116,6 +116,25 @@
   const IPAL = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3a9 9 0 0 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.1-.9-1.4-.9-2.3 0-.8.6-1.3 1.5-1.3H17a4 4 0 0 0 4-4c0-4.9-4-8.7-9-8.7Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7.5" cy="11" r="1.5" fill="#e6194b"/><circle cx="10" cy="7" r="1.5" fill="#3cb44b"/><circle cx="14.5" cy="7" r="1.5" fill="#4363d8"/><circle cx="17" cy="11" r="1.5" fill="#f58231"/></svg>';
   const IDEL = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Z" fill="currentColor"/></svg>';
 
+  // Maydon (m²) va qurilish ko'rsatkichlari
+  const areaM2 = f => Math.abs(ol.sphere.getArea(f.getGeometry()));
+  const fmtA = m => m >= 1e4 ? `${(m / 1e4).toFixed(4)} ga` : `${m.toFixed(2)} m²`;
+  function bStat(f, list) {
+    if (f.get(PARENT) != null) return null;
+    const ch = (list || polys()).filter(c => c.get(PARENT) != null && +c.get(PARENT) === +f.get("№"));
+    const b = ch.reduce((s, c) => s + areaM2(c), 0), a = areaM2(f);
+    return { n: ch.length, area: b, pct: a ? b / a * 100 : 0 };
+  }
+  G.polyBStat = bStat;
+  let query = "";
+  const qText = f => ["№" + f.get("№"), f.get("№"), f.get("Nomi"), f.get("Kadastr raqami"), f.get("MFY"), f.get("Tuman"), f.get("Izoh")].filter(v => v != null && v !== "").join(" ").toLowerCase();
+  function applyQuery() {
+    const q = query.trim().toLowerCase(), items = wrap.querySelectorAll(".pl-item");
+    let shown = 0;
+    items.forEach(el => { const ok = !q || q.split(/\s+/).every(w => el.dataset.q.includes(w)); el.hidden = !ok; if (ok) shown++; });
+    const c = wrap.querySelector(".pl-qn"); if (c) c.textContent = q ? `${shown}/${items.length}` : "";
+  }
+
   function render() {
     const list = polys();
     for (const id of [...checked]) if (!list.some(f => ol.util.getUid(f) === id)) checked.delete(id);
@@ -131,14 +150,14 @@
           <tr><td>Viloyat</td><td>${esc(f.get("Viloyat") ?? "aniqlanmoqda…")}</td></tr>
           <tr><td>Tuman</td><td>${esc(f.get("Tuman") ?? "aniqlanmoqda…")}</td></tr>
           <tr><td>MFY</td><td>${esc(f.get("MFY") ?? "aniqlanmoqda…")}</td></tr>
-          <tr><td>Maydon</td><td>${esc(f.get("Maydon"))}</td></tr>
+          <tr><td>Maydon</td><td>${esc(f.get("Maydon"))}</td></tr>${(() => { const b = bStat(f, list); return b && b.n ? `<tr><td>Binolar</td><td>${b.n} ta, ${fmtA(b.area)}</td></tr><tr><td>Qurilish zichligi</td><td>${b.pct.toFixed(1)} %</td></tr>` : ""; })()}
           <tr><td>Perimetr</td><td>${esc(f.get("Perimetr"))}</td></tr>
           <tr><td>Turi</td><td>${esc(f.get("Turi"))}</td></tr>${EXTRA.filter(k => f.get(k)).map(k => `<tr><td>${k}</td><td>${esc(f.get(k))}</td></tr>`).join("")}</table>
           <div class="pl-pts-h ${ptsOpen ? "" : "collapsed"}" data-pact="pts" data-n="${n}" role="button" tabindex="0" aria-expanded="${ptsOpen}">${CARET}Burilish nuqtalari (${v.length}) <span>${esc(info.name)}</span></div>
           ${ptsOpen ? `<div class="scroll"><table class="pl-xy"><tr><th>№</th><th>X</th><th>Y</th></tr>${v.map((p, i) => `<tr><td>${i + 1}</td><td>${p.x.toFixed(2)}</td><td>${p.y.toFixed(2)}</td></tr>`).join("")}</table></div>` : ""}
         </div>`;
       }
-      return `<div class="pl-item ${isOpen ? "" : "collapsed"}${child ? " pl-child" : ""}" data-id="${id}" data-n="${n}">
+      return `<div class="pl-item ${isOpen ? "" : "collapsed"}${child ? " pl-child" : ""}" data-id="${id}" data-n="${n}" data-q="${esc(qText(f))}">
         <div class="pl-row">
           <input type="checkbox" data-pact="chk" ${checked.has(id) ? "checked" : ""} aria-label="№${n} ni belgilash">
           <button class="pl-open" data-pact="open" aria-expanded="${isOpen}">${CARET}<i class="swatch" style="border-color:${col};background:${D.rgba(fcol, Math.max(0.15, f.get("__fillOp") ?? 0.27))}"></i><b>№${n}</b><span>${esc(f.get("Maydon") || "")}</span></button>
@@ -146,6 +165,10 @@
         </div>${body}</div>`;
     }).join("");
     const sel = list.filter(f => checked.has(ol.util.getUid(f))).length;
+    const mains = list.filter(f => f.get(PARENT) == null), blds = list.filter(f => f.get(PARENT) != null);
+    const mA = mains.reduce((s, f) => s + areaM2(f), 0), bA = blds.reduce((s, f) => s + areaM2(f), 0);
+    const hadFocus = document.activeElement && document.activeElement.classList.contains("pl-q");
+    const summary = `<div class="pl-sum" title="Binolar maydoni asosiy poligonlar maydoniga nisbatan — qurilish zichligi"><span><b>${mains.length}</b> poligon · ${fmtA(mA)}</span>${blds.length ? `<span><b>${blds.length}</b> bino · ${fmtA(bA)}${mA ? ` · zichlik ${(bA / mA * 100).toFixed(1)} %` : ""}</span>` : ""}</div>`;
     wrap.innerHTML = `<div class="group ${collapsed ? "collapsed" : ""}">
       <div class="g-head" data-pact="toggle" role="button" tabindex="0" aria-expanded="${!collapsed}">${CARET}
         <span class="g-icon" style="background:#7a5af8">PL</span><span class="g-title">Poligonlar</span><span class="g-count">${list.length || ""}</span>
@@ -157,11 +180,16 @@
           <span class="pl-acts"><button class="pl-ic pl-topo" data-pact="topo" title="Topologiya: ustma-ust tushgan poligonlarni tekshirish (dopusk 1%)" aria-label="Topologiyani tekshirish"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/><path d="M10 10h4v4h-4z" fill="currentColor" stroke="none"/></svg></button><button class="pl-ic pl-col" data-pact="recolor" title="Rang va shaffoflik: ${sel ? "belgilanganlar" : "hammasi"}" aria-label="Poligonlar rangi">${IPAL}</button>
           ${sel ? `<button class="pl-ic pl-del" data-pact="delsel" title="Belgilangan ${sel} ta poligonni o'chirish" aria-label="Belgilangan ${sel} ta poligonni o'chirish">${IDEL}<b>${sel}</b></button>` : ""}</span></div>
           <div class="pl-exp"><button data-pact="kml">.kml</button><button data-pact="shp">.shp</button><button data-pact="xlsx">Excel</button></div>
+          ${summary}
+          ${list.length > 1 ? `<div class="pl-search"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z" fill="currentColor"/></svg><input class="pl-q" type="search" placeholder="Qidirish: №, MFY, nomi, kadastr raqami" value="${esc(query)}" aria-label="Poligonlarni qidirish"><span class="pl-qn"></span></div>` : ""}
           <div class="pl-list">${rows}</div>`
         : `<p class="hint">Poligon chizish uchun o'ngdagi poligon, to'rtburchak, kvadrat yoki doira asbobini tanlang.</p>`}
       </div></div>`;
+    applyQuery();
+    if (hadFocus) { const i = wrap.querySelector(".pl-q"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
   }
 
+  wrap.addEventListener("input", e => { if (e.target.classList.contains("pl-q")) { query = e.target.value; applyQuery(); } });
   wrap.addEventListener("click", e => {
     const t = e.target.closest("[data-pact]"); if (!t) return;
     const a = t.dataset.pact, item = t.closest(".pl-item"), f = item && polys().find(x => ol.util.getUid(x) === item.dataset.id);
@@ -180,7 +208,7 @@
   wrap.addEventListener("change", e => {
     const t = e.target, a = t.dataset.pact;
     if (a === "chk") { const id = t.closest(".pl-item").dataset.id; t.checked ? checked.add(id) : checked.delete(id); render(); }
-    if (a === "all") { polys().forEach(f => t.checked ? checked.add(ol.util.getUid(f)) : checked.delete(ol.util.getUid(f))); render(); }
+    if (a === "all") { const vis = new Set([...wrap.querySelectorAll(".pl-item:not([hidden])")].map(el => el.dataset.id)); polys().filter(f => vis.has(ol.util.getUid(f))).forEach(f => t.checked ? checked.add(ol.util.getUid(f)) : checked.delete(ol.util.getUid(f))); render(); }
   });
   wrap.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && /toggle|pts/.test(e.target.dataset.pact)) { e.preventDefault(); e.target.click(); } });
 
@@ -284,12 +312,12 @@
         if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"); }
         const wb = XLSX.utils.book_new();
         const sorted = [...fs].sort(cmp);
-        const sum = [["№", "Viloyat", "Tuman", "MFY", "Burilish nuqtalari soni", "Maydon, m²", "Maydon, ga", "Perimetr, m", "Turi", ...EXTRA]]
-          .concat(sorted.map(f => { const a = attrs(f); return [a["№"], a.Viloyat, a.Tuman, a.MFY, vertices(f, info).length, +Math.abs(ol.sphere.getArea(f.getGeometry())).toFixed(2), a.Maydon_ga, a.Perimetr_m, a.Turi, ...EXTRA.map(k => a[k])]; }));
+        const sum = [["№", "Viloyat", "Tuman", "MFY", "Burilish nuqtalari soni", "Maydon, m²", "Maydon, ga", "Perimetr, m", "Turi", "Binolar soni", "Binolar maydoni, m²", "Qurilish zichligi, %", ...EXTRA]]
+          .concat(sorted.map(f => { const a = attrs(f), b = bStat(f); return [a["№"], a.Viloyat, a.Tuman, a.MFY, vertices(f, info).length, +areaM2(f).toFixed(2), a.Maydon_ga, a.Perimetr_m, a.Turi, b ? b.n : "", b ? +b.area.toFixed(2) : "", b ? +b.pct.toFixed(2) : "", ...EXTRA.map(k => a[k])]; }));
         const pts = [[`Koordinata tizimi: ${info.name}`], [], ["Poligon №", "Nuqta №", "X", "Y", "Kenglik (WGS-84)", "Uzunlik (WGS-84)"]];
         fs.forEach(f => vertices(f, info).forEach((p, i) => pts.push([f.get("№"), i + 1, +p.x.toFixed(3), +p.y.toFixed(3), +p.ll[1].toFixed(8), +p.ll[0].toFixed(8)])));
         const s1 = XLSX.utils.aoa_to_sheet(sum), s2 = XLSX.utils.aoa_to_sheet(pts);
-        s1["!cols"] = [6, 16, 22, 26, 12, 12, 11, 12, 14, 18, 18, 30].map(w => ({ wch: w }));
+        s1["!cols"] = [8, 16, 22, 26, 12, 12, 11, 12, 14, 10, 14, 12, 18, 18, 30].map(w => ({ wch: w }));
         s2["!cols"] = [10, 8, 14, 14, 16, 16].map(w => ({ wch: w }));
         XLSX.utils.book_append_sheet(wb, s1, "Poligonlar");
         XLSX.utils.book_append_sheet(wb, s2, "Burilish nuqtalari");
