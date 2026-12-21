@@ -72,14 +72,14 @@
     const rows = C.R.map((r, i) => {
       const t = TOIFA[i], isOpen = open.has(String(i)), pct = C.total ? r.a / C.total * 100 : 0;
       const body = isOpen ? `<div class="rp-body">${r.src.length ? r.src.map((s, k) => `<div class="rp-src" data-i="${i}" data-k="${k}">
-          <span class="rp-st">${esc(s.title)} <b class="rp-sv">${s.kind === "raster" ? "rastr" : `${s.n} ta · ${fmtA(s.a)}`}</b>${s.sec ? `<small>${esc(s.sec)}${s.own ? " · obyekt xossasi" : ""}</small>` : s.kind === "poly" && i === def ? "<small>toifasi berilmaganlari ham (standart)</small>" : ""}</span>
+          <span class="rp-st" title="${esc(s.title)}${s.sec ? " · " + esc(s.sec) : ""}">${esc(s.title)} <b class="rp-sv">${s.kind === "raster" ? "rastr" : `${s.n} ta · ${fmtA(s.a)}`}</b>${s.sec ? `<small>${esc(s.sec)}${s.own ? " · obyekt xossasi" : ""}</small>` : ""}</span>
           <button type="button" data-ract="zoom" title="Xaritada ko'rsatish" aria-label="Xaritada ko'rsatish">${IZOOM}</button>${(s.kind !== "poly" && !s.own) ? `<button type="button" class="rp-x" data-ract="unlink" title="Toifadan ajratish" aria-label="Toifadan ajratish">×</button>` : ""}
         </div>`).join("") : `<p class="hint">Bu toifada ma'lumot yo'q.</p>`}</div>` : "";
       return `<div class="rp-t ${isOpen ? "" : "collapsed"}" style="--tc:${t.color}">
-        <button type="button" class="rp-h" data-ract="open" data-i="${i}" aria-expanded="${isOpen}">${CARET}<i></i><span class="rp-n">${i + 1}. ${esc(t.name)}</span>
-          <span class="rp-v">${r.n ? `${fmtA(r.a)}<small>${r.n} ta${C.total ? ` · ${pct.toFixed(1)} %` : ""}</small>` : "—"}</span></button>${body}</div>`;
+        <button type="button" class="rp-h" data-ract="open" data-i="${i}" aria-expanded="${isOpen}" title="${esc(t.name)}${r.n ? `: ${r.n} ta obyekt, ${fmtA(r.a)}${C.total ? `, ${pct.toFixed(1)} %` : ""}` : ""}">${CARET}<i></i><span class="rp-n">${i + 1}. ${esc(t.short)}</span>
+          <span class="rp-v">${r.n ? `${fmtA(r.a)} <small>· ${r.n}</small>` : "<small>—</small>"}</span></button>${body}</div>`;
     }).join("");
-    const free = C.free.length ? `<div class="rp-free"><div class="rp-fh">Toifaga biriktirilmagan qatlamlar (${C.free.length})</div>${C.free.map(L => `<div class="rp-src" data-key="${esc(L.key)}">
+    const free = C.free.length ? `<div class="rp-free"><div class="rp-fh" title="Qatlamni toifaga biriktirsangiz, uning poligonlari maydoni shu toifaga qo'shiladi">Biriktirilmagan qatlamlar (${C.free.length})</div>${C.free.map(L => `<div class="rp-src" data-key="${esc(L.key)}">
         <span class="rp-st">${esc(L.it.title)}<small>${esc(L.sec.title)}${L.raster ? " · rastr" : ` · ${L.fs.length} obyekt`}</small></span>
         <button type="button" class="rp-link" data-ract="link" title="Toifaga biriktirish">Toifa…</button></div>`).join("")}</div>` : "";
     wrap.innerHTML = `<div class="group ${collapsed ? "collapsed" : ""}">
@@ -87,11 +87,9 @@
         <span class="g-icon" style="background:#2e7d32">YH</span><span class="g-title">Yer hisoboti</span><span class="g-count">${C.total ? fmtA(C.total) : ""}</span>
         <button class="g-up rp-xl" data-ract="xlsx" title="Yer hisobotini Excel'ga yuklab olish" aria-label="Excel'ga yuklab olish"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3v11m0 0-4-4m4 4 4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></div>
       <div class="g-body">
-        <div class="rp-def"><span title="Toifasi berilmagan chizilgan poligonlar shu toifada hisoblanadi">Poligonlar standart toifasi:</span><button type="button" class="rp-link" data-ract="def" title="Toifasi berilmagan poligonlar shu toifada hisoblanadi">${esc(TOIFA[def]?.short || "—")}</button></div>
         <div class="rp-list">${rows}</div>
         <div class="rp-tot"><span>Jami</span><b>${fmtA(C.total)}</b></div>
         ${free}
-        <p class="hint rp-hint">Qatlamni toifaga biriktirsangiz, uning poligonlari maydoni shu toifaga qo'shiladi. Obyektda "Yer toifasi" xossasi bo'lsa, o'sha ustun turadi.</p>
       </div></div>`;
   }
 
@@ -113,7 +111,6 @@
     const row = t.closest(".rp-src");
     if (a === "zoom" && row && last) { const s = last.R[+row.dataset.i].src[+row.dataset.k]; return zoomFs(s.fs, s.L); }
     if (!canDraw()) return G.toast("Toifaga biriktirish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
-    if (a === "def") return G.openDd(t, items(), String(G.toifaDefault()), v => { store.set("defToifa", +v); G.polyApi?.render(); render(); G.toast(`Toifasi berilmagan poligonlar: ${TOIFA[+v].name}`); });
     if (a === "link" && row) return G.openDd(t, items(), null, v => { links[row.dataset.key] = +v; store.set("repLayers", links); open.add(v); store.set("repOpen", [...open]); render(); });
     if (a === "unlink" && row && last) { const s = last.R[+row.dataset.i].src[+row.dataset.k]; delete links[s.L.key]; store.set("repLayers", links); return render(); }
   });
