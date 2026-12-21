@@ -189,11 +189,15 @@
     const html = `<p>${sel.length === 1 ? esc(titleOf(sel[0], 0)) : `${sel.length} ta obyekt — faqat o'zgartirilgan maydonlar yoziladi`}</p>` + FIELDS.map(([k, ph], i) => {
       const v = common(k), id = "obF" + i, attrs = `id="${id}" data-k="${esc(k)}" class="ob-in" placeholder="${v === null ? "(har xil)" : esc(ph)}"`;
       return `<label for="${id}">${k}</label>${k === "Izoh" ? `<textarea ${attrs} rows="3">${esc(v ?? "")}</textarea>` : `<input ${attrs} type="text" value="${esc(v ?? "")}">`}`;
-    }).join("") + `<p class="ob-note">Shaxsiy ma'lumot (F.I.Sh., pasport, JShShIR, manzil) yozmang — atributlar ruxsatli foydalanuvchilarga ko'rinadi.</p>`;
+    }).join("") + (G.TOIFA && sel.some(f => f.getGeometry().getType() === "Polygon") ? (() => { const tv = common("Yer toifasi"); return `<label for="obToifa">Yer toifasi</label><button type="button" id="obToifa" class="ob-in ob-dd" data-tv="">${esc(tv === null ? "(har xil)" : tv || "Tanlang…")}</button>`; })() : "") + `<p class="ob-note">Shaxsiy ma'lumot (F.I.Sh., pasport, JShShIR, manzil) yozmang — atributlar ruxsatli foydalanuvchilarga ko'rinadi.</p>`;
     const dirty = new Set();
     const p = modal("Atributlar", html, [["cancel", "Yopish", "ghost"], ["ok", "Saqlash"]]);
     modal.cur.addEventListener("input", e => e.target.dataset.k && dirty.add(e.target.dataset.k));
+    let toifa = null;
+    const tb = modal.cur.querySelector("#obToifa");
+    tb?.addEventListener("click", () => G.openDd(tb, [...G.TOIFA.map((t, i) => ({ value: String(i), label: `${i + 1}. ${t.name}` })), { value: "-1", label: "Toifasiz", cls: "off" }], toifa, v => { toifa = v; tb.textContent = +v >= 0 ? G.TOIFA[+v].name : "Toifasiz"; }));
     const r = await p;
+    if (r && toifa != null) G.polySetToifa?.(sel.filter(f => f.getGeometry().getType() === "Polygon"), toifa);
     if (!r || !dirty.size) return;
     r.box.querySelectorAll("[data-k]").forEach(el => {
       const k = el.dataset.k; if (!dirty.has(k)) return;

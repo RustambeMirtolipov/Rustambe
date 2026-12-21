@@ -203,6 +203,17 @@ body.dragging #dropHint{display:grid}
 .pl-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:13px "Red Hat Text",system-ui,sans-serif;min-height:30px;color:inherit}
 .pl-qn{font-size:11.5px;white-space:nowrap}
 .pl-item[hidden]{display:none}
+.pl-tf{display:flex;flex-wrap:wrap;gap:4px;padding:0 2px 6px 6px}
+.pl-tf button{display:inline-flex;align-items:center;gap:4px;font:11.5px "Red Hat Text",system-ui,sans-serif;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:12px;padding:1px 7px;cursor:pointer;min-height:24px}
+.pl-tf button i{width:10px;height:10px;border-radius:3px;background:var(--tc);border:1px solid color-mix(in srgb,var(--tc) 70%,#000);flex:none}
+.pl-tf button b{font-weight:700}
+.pl-tf button[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.pl-tg{font:700 10.5px "Red Hat Text",system-ui,sans-serif;font-style:normal;color:#fff;background:var(--tc);border-radius:4px;padding:0 4px;line-height:16px;margin-left:2px}
+.pl-tbtn{display:inline-flex;align-items:center;gap:5px;font:inherit;text-align:left;color:var(--accent);background:transparent;border:0;border-bottom:1px dashed currentColor;padding:0;cursor:pointer}
+.pl-tbtn i{width:10px;height:10px;border-radius:3px;flex:none}
+body:not(.can-draw) .pl-tbtn{color:inherit;border-bottom:0;pointer-events:none}
+body:not(.can-draw) .pl-toifa{display:none}
+.ob-box .ob-dd{text-align:left;cursor:pointer}
 .pl-exp button{flex:1;font:700 12.5px "Red Hat Text",system-ui,sans-serif;border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:7px;min-height:32px;cursor:pointer}
 .pl-exp button:hover{background:var(--accent);color:#fff}
 .pl-item{border-radius:8px}
