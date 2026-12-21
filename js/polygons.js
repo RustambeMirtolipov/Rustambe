@@ -219,7 +219,7 @@
           <div class="pl-exp"><button data-pact="kml">.kml</button><button data-pact="shp">.shp</button><button data-pact="xlsx">Excel</button></div>
           ${summary}
           ${list.length > 1 ? `<div class="pl-search"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z" fill="currentColor"/></svg><input class="pl-q" type="search" placeholder="Qidirish: №, MFY, nomi, kadastr raqami" value="${esc(query)}" aria-label="Poligonlarni qidirish"><span class="pl-qn"></span></div>` : ""}
-          <div class="pl-chkrow"><label class="h-chk"><input type="checkbox" data-pact="all" ${allOn ? "checked" : ""}> Hammasini belgilash</label></div>
+          <div class="pl-chkrow"><label class="h-chk"><input type="checkbox" data-pact="all" ${allOn ? "checked" : ""}> Hammasi</label></div>
           <div class="pl-list">${rows}</div>`
         : `<p class="hint">Poligon chizish uchun o'ngdagi poligon, to'rtburchak, kvadrat yoki doira asbobini tanlang.</p>`}
       </div></div>`;
