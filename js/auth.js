@@ -265,9 +265,11 @@
   // Tahrirlovchi va adminlarning chizmalari — boshqa ruxsatli foydalanuvchilarda faqat ko'rish uchun
   let hasAuthor = true;
   async function loadOthers() {
-    if (!sb || !user || !canView() || !migrated || !G.draw) return;
-    let q = await sb.from("workspace").select("user_id,drawings,author,updated_at").neq("user_id", user.id);
-    if (q.error && /author/i.test(q.error.message)) { hasAuthor = false; q = await sb.from("workspace").select("user_id,drawings,updated_at").neq("user_id", user.id); }
+    // Hamma (ro'yxatdan o'tmagan mehmon ham) ko'radi — server faqat editor/admin chizmalarini beradi
+    if (!sb || !migrated || !G.draw) return;
+    const sel = cols => { const b = sb.from("workspace").select(cols); return user ? b.neq("user_id", user.id) : b; };
+    let q = await sel("user_id,drawings,author,updated_at");
+    if (q.error && /author/i.test(q.error.message)) { hasAuthor = false; q = await sel("user_id,drawings,updated_at"); }
     if (q.error) return console.error(q.error);
     const sec = G.sections.find(x => x.id === "imp");
     if (!sec) return;
@@ -307,7 +309,7 @@
     clearTimeout(pushT); pushT = setTimeout(pushDrawings, 1200);
   });
   // Boshqa qurilmada o'zgargan bo'lsa — oynaga qaytganda yangilanadi
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && user) { clearTimeout(pushT); pushDrawings().finally(pullDrawings); loadOthers(); } });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && user) { clearTimeout(pushT); pushDrawings().finally(pullDrawings); } if (document.visibilityState === "visible") loadOthers(); });
 
   /* ---------- Holat ---------- */
   async function onSession(session) {
