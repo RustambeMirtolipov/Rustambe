@@ -180,7 +180,7 @@
         const v = vertices(f, info), ptsOpen = openPts.has(String(n));
         body = `<div class="pl-body"><table class="pl-t">
           <tr><td>${child ? "Bino raqami" : "Poligon raqami"}</td><td>№${n}${child ? ` (№${f.get(PARENT)} ichida)` : ""}</td></tr>
-          <tr><td>Yer toifasi</td><td>${child ? esc(toifaOf(f, list) || "—") : `<button type="button" class="pl-tbtn" data-pact="toifa1" title="Yer toifasini tanlash">${tf >= 0 ? `<i style="background:${TOIFA[tf].color}"></i>` : ""}${esc(toifaOf(f, list) || "Tanlang…")}${f.get(TK) ? "" : " <small>(standart)</small>"}</button>`}</td></tr>
+          <tr><td>Yer toifasi</td><td>${child ? esc(toifaOf(f, list) || "—") : `<button type="button" class="pl-tbtn" data-pact="toifa1" title="Yer toifasini tanlash">${tf >= 0 ? `<i style="background:${TOIFA[tf].color}"></i>` : ""}${esc(toifaOf(f, list) || "Tanlang…")}</button>`}</td></tr>
           <tr><td>Viloyat</td><td>${esc(f.get("Viloyat") ?? "aniqlanmoqda…")}</td></tr>
           <tr><td>Tuman</td><td>${esc(f.get("Tuman") ?? "aniqlanmoqda…")}</td></tr>
           <tr><td>MFY</td><td>${esc(f.get("MFY") ?? "aniqlanmoqda…")}</td></tr>
@@ -213,13 +213,13 @@
         <button class="g-up" data-pact="color" title="Rang rejimi" aria-label="Rang rejimi"><svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="10" r="1.6" fill="#e6194b"/><circle cx="12" cy="7.5" r="1.6" fill="#3cb44b"/><circle cx="16" cy="10" r="1.6" fill="#4363d8"/></svg></button></div>
       <div class="g-body">
         ${list.length ? `<div class="pl-bar">
-          <label class="h-chk"><input type="checkbox" data-pact="all" ${allOn ? "checked" : ""}> Hammasi</label>
           <span class="pl-sel">${sel ? `${sel} ta belgilangan` : "belgilanmasa — hammasi"}</span>
           <span class="pl-acts"><button class="pl-ic pl-topo" data-pact="topo" title="Topologiya: ustma-ust tushgan poligonlarni tekshirish (dopusk 1%)" aria-label="Topologiyani tekshirish"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/><path d="M10 10h4v4h-4z" fill="currentColor" stroke="none"/></svg></button><button class="pl-ic pl-toifa" data-pact="toifa" title="Yer toifasi: ${sel ? "belgilanganlarga" : "avval poligonlarni belgilang"}" aria-label="Yer toifasini berish"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7l9-4 9 4-9 4-9-4Z"/><path d="M3 12l9 4 9-4M3 17l9 4 9-4"/></svg></button><button class="pl-ic pl-col" data-pact="recolor" title="Rang va shaffoflik: ${sel ? "belgilanganlar" : "hammasi"}" aria-label="Poligonlar rangi">${IPAL}</button>
           ${sel ? `<button class="pl-ic pl-del" data-pact="delsel" title="Belgilangan ${sel} ta poligonni o'chirish" aria-label="Belgilangan ${sel} ta poligonni o'chirish">${IDEL}<b>${sel}</b></button>` : ""}</span></div>
           <div class="pl-exp"><button data-pact="kml">.kml</button><button data-pact="shp">.shp</button><button data-pact="xlsx">Excel</button></div>
           ${summary}
           ${list.length > 1 ? `<div class="pl-search"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z" fill="currentColor"/></svg><input class="pl-q" type="search" placeholder="Qidirish: №, MFY, nomi, kadastr raqami" value="${esc(query)}" aria-label="Poligonlarni qidirish"><span class="pl-qn"></span></div>` : ""}
+          <div class="pl-chkrow"><label class="h-chk"><input type="checkbox" data-pact="all" ${allOn ? "checked" : ""}> Hammasini belgilash</label></div>
           <div class="pl-list">${rows}</div>`
         : `<p class="hint">Poligon chizish uchun o'ngdagi poligon, to'rtburchak, kvadrat yoki doira asbobini tanlang.</p>`}
       </div></div>`;
