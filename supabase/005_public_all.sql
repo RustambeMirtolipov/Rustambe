@@ -23,7 +23,14 @@ drop policy if exists "rastr: ruxsatli foydalanuvchi o'qiydi" on storage.objects
 create policy "rastr: ruxsatli foydalanuvchi o'qiydi" on storage.objects for select
   using (bucket_id = 'rasters' and (
     (storage.foldername(name))[1] = auth.uid()::text
-    or exists (select 1 from public.layers l where l.file = name and not l.private)));
+    or exists (select 1 from public.layers l where l.file = storage.objects.name and not l.private)));
+
+-- (tuzatish) o'chirish qoidasida ham fayl nomi aniq ko'rsatiladi
+drop policy if exists "rastr: tahrirlovchi o'chiradi" on storage.objects;
+create policy "rastr: tahrirlovchi o'chiradi" on storage.objects for delete
+  using (bucket_id = 'rasters' and public.my_role() in ('editor','admin') and (
+    (storage.foldername(name))[1] = auth.uid()::text
+    or not exists (select 1 from public.layers l where l.file = storage.objects.name and l.private)));
 
 -- 4. Mehmon (anon) uchun o'qish ruxsati
 grant select on public.workspace to anon;
