@@ -842,7 +842,7 @@
       map.forEachFeatureAtPixel(e.pixel, (f, l) => { all.push({ f, l }); }, { hitTolerance: 4, layerFilter: l => ADMIN.includes(l) });
       hit = all.sort((x, y) => ADMIN.indexOf(y.l) - ADMIN.indexOf(x.l))[0] || null;
     }
-    if (!hit) return coordPopup(e.coordinate);
+    if (!hit) return; // bo'sh joy: koordinata oynasi faqat ikki marta bosilganda chiqadi
     const props = hit.f.getProperties();
     const rows = Object.entries(props).filter(([k, v]) => k !== "geometry" && !k.startsWith("__") && typeof v !== "object")
       .map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
@@ -850,6 +850,13 @@
     $("popupBody").innerHTML = `<h4>${esc(hit.l?.get("title") || "Obyekt")}</h4><table>${rows || "<tr><td>Atribut yo'q</td></tr>"}</table>`;
     $("popup").classList.add("open");
     popup.setPosition(e.coordinate);
+  });
+
+  // Ikki marta bosish: nuqta koordinatasi oynasi (xarita kattalashmaydi). Chizish/tahrirlashda tegilmaydi.
+  map.on("dblclick", e => {
+    if (window.geoportal?.busy) return;
+    coordPopup(e.coordinate);
+    return false;
   });
 
   /* ---------- Ochiladigan ro'yxat (tanlangani pushti) ---------- */
