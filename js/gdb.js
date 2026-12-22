@@ -1,0 +1,209 @@
+/* ESRI File Geodatabase (.gdb papkasi) o'quvchisi — OpenFileGDB formati (ArcGIS 10+).
+   Format tavsifi: GDAL OpenFileGDB hujjati (Even Rouault). Faqat o'qish; egri segmentlar (yoy) to'g'ri chiziq bilan olinadi. */
+(function () {
+  "use strict";
+  const td16 = new TextDecoder("utf-16le"), td8 = new TextDecoder("utf-8");
+
+  class R {
+    constructor(buf, pos = 0) { this.b = new Uint8Array(buf); this.v = new DataView(buf); this.p = pos; }
+    u8() { return this.b[this.p++]; }
+    u16() { const x = this.v.getUint16(this.p, true); this.p += 2; return x; }
+    i16() { const x = this.v.getInt16(this.p, true); this.p += 2; return x; }
+    i32() { const x = this.v.getInt32(this.p, true); this.p += 4; return x; }
+    u32() { const x = this.v.getUint32(this.p, true); this.p += 4; return x; }
+    f32() { const x = this.v.getFloat32(this.p, true); this.p += 4; return x; }
+    f64() { const x = this.v.getFloat64(this.p, true); this.p += 8; return x; }
+    i64() { const lo = this.v.getUint32(this.p, true), hi = this.v.getInt32(this.p + 4, true); this.p += 8; return hi * 4294967296 + lo; }
+    str16(n) { const s = td16.decode(this.b.subarray(this.p, this.p + n * 2)); this.p += n * 2; return s; }
+    bytes(n) { const s = this.b.subarray(this.p, this.p + n); this.p += n; return s; }
+    vu() { let r = 0, m = 1, c; do { c = this.b[this.p++]; r += (c & 0x7f) * m; m *= 128; } while (c & 0x80); return r; }
+    vi() { let c = this.b[this.p++]; const neg = c & 0x40; let r = c & 0x3f, m = 64; while (c & 0x80) { c = this.b[this.p++]; r += (c & 0x7f) * m; m *= 128; } return neg ? -r : r; }
+  }
+
+  const T = { I16: 0, I32: 1, F32: 2, F64: 3, STR: 4, DATE: 5, OID: 6, GEOM: 7, BIN: 8, RASTER: 9, GUID: 10, GLOBALID: 11, XML: 12, I64: 13, DATEONLY: 14, TIMEONLY: 15, DATETZ: 16 };
+
+  function readFields(r) {
+    r.i32(); // header size
+    const ver = r.i32();
+    if (ver !== 4 && ver !== 6) throw new Error(`geobaza versiyasi qo'llab-quvvatlanmaydi (${ver}) — ArcGIS 10 yoki undan yangi kerak`);
+    const flags = r.u32();
+    const n = r.i16();
+    const fields = []; let geom = null;
+    for (let i = 0; i < n; i++) {
+      const name = r.str16(r.u8()); r.str16(r.u8());
+      const type = r.u8(); const f = { name, type, nullable: false };
+      if (type === T.OID) { r.u8(); r.u8(); }
+      else if (type === T.GEOM) {
+        r.u8(); f.nullable = !!(r.u8() & 1);
+        const wl = r.u16(); f.wkt = td16.decode(r.bytes(wl));
+        const gf = r.u8(); f.hasM = !!(gf & 2); f.hasZ = !!(gf & 4);
+        f.xo = r.f64(); f.yo = r.f64(); f.xys = r.f64();
+        if (f.hasM) { f.mo = r.f64(); f.ms = r.f64(); }
+        if (f.hasZ) { f.zo = r.f64(); f.zs = r.f64(); }
+        r.f64(); if (f.hasM) r.f64(); if (f.hasZ) r.f64(); // tolerances
+        r.f64(); r.f64(); r.f64(); r.f64(); // xmin ymin xmax ymax
+        // ixtiyoriy z/m chegaralari, so'ng fazoviy indeks to'ri: 0 bayt + int32 (1..3) + double'lar
+        for (let k = 0; k < 6; k++) {
+          if (r.b[r.p] === 0) { const g = r.v.getInt32(r.p + 1, true); if (g >= 1 && g <= 3) { r.p += 5; r.p += 8 * g; break; } }
+          r.p += 8;
+        }
+        geom = f;
+      } else if (type === T.STR) { r.i32(); const fl = r.u8(); f.nullable = !!(fl & 1); if (fl & 4) { const n = r.vu(); r.p += n; } }
+      else if (type === T.RASTER) {
+        r.u8(); f.nullable = !!(r.u8() & 1); r.str16(r.u8());
+        const wl = r.u16(); r.p += wl; const rf = r.u8();
+        if (rf) { r.p += 24; if (rf & 2) r.p += 16; if (rf & 4) r.p += 16; r.p += 8; if (rf & 2) r.p += 8; if (rf & 4) r.p += 8; r.p += 32; }
+        r.u8();
+      } else if (type === T.BIN || type === T.GUID || type === T.GLOBALID || type === T.XML) { r.u8(); f.nullable = !!(r.u8() & 1); }
+      else { r.u8(); const fl = r.u8(); f.nullable = !!(fl & 1); if (fl & 4) { const n = r.u8(); r.p += n; } }
+      fields.push(f);
+    }
+    return { fields, geom, gtype: flags & 0xff };
+  }
+
+  // .gdbtablx: qator raqami → .gdbtable dagi siljish (0 = o'chirilgan)
+  function offsets(xbuf) {
+    const r = new R(xbuf);
+    r.i32(); const n1024 = r.i32(), nRows = r.i32(), sz = r.i32();
+    const get = i => { const o = 16 + i * sz; let v = 0, m = 1; for (let k = 0; k < sz; k++) { v += r.b[o + k] * m; m *= 256; } return v; };
+    const out = [];
+    const tail = 16 + n1024 * 1024 * sz;
+    let sparse = null;
+    if (n1024 && xbuf.byteLength >= tail + 16) {
+      const t = new R(xbuf, tail), words = t.i32(); t.i32(); const nb = t.i32(); t.i32();
+      if (words) { sparse = []; for (let b = 0; b < nb; b++) if (r.b[tail + 16 + (b >> 3)] & (1 << (b & 7))) sparse.push(b); }
+    }
+    if (sparse) {
+      let idx = 0;
+      for (const blk of sparse) for (let k = 0; k < 1024; k++, idx++) { const o = get(idx); if (o) out.push([blk * 1024 + k + 1, o]); }
+    } else for (let i = 0; i < nRows; i++) { const o = get(i); if (o) out.push([i + 1, o]); }
+    return out;
+  }
+
+  function ringArea(r) { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return a / 2; } // <0: soat yo'nalishida
+  function inRing(pt, r) { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c; } return c; }
+
+  function readGeom(buf, g) {
+    const r = new R(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+    const t = r.vu(), base = t % 256;
+    const hasZ = g.hasZ && (t & 0x80000000 || [9, 11, 10, 13, 19, 15, 20, 18, 54].includes(base));
+    const hasM = g.hasM && (t & 0x40000000 || [21, 11, 23, 13, 25, 15, 28, 18].includes(base));
+    const X = v => v / g.xys + g.xo, Y = v => v / g.xys + g.yo;
+    const kind = [1, 9, 11, 21, 52].includes(base) ? "pt" : [8, 20, 18, 28, 53].includes(base) ? "mpt" : [3, 10, 13, 23, 50].includes(base) ? "line" : [5, 19, 15, 25, 51].includes(base) ? "poly" : null;
+    if (!kind) return null; // multipatch va h.k.
+    if (kind === "pt") {
+      const x = r.vu(); if (x === 0) return null; const y = r.vu();
+      const c = [(x - 1) / g.xys + g.xo, (y - 1) / g.xys + g.yo];
+      if (hasZ) c.push((r.vu() - 1) / g.zs + g.zo);
+      return { type: "Point", coordinates: c };
+    }
+    const np = r.vu(); if (!np) return null;
+    const nparts = kind === "mpt" ? 1 : r.vu();
+    if (t & 0x20000000) r.vu(); // egri segmentlar soni
+    r.vu(); r.vu(); r.vu(); r.vu(); // bbox
+    const cnt = []; let s = 0;
+    for (let i = 0; i < nparts - 1; i++) { const c = r.vu(); cnt.push(c); s += c; }
+    cnt.push(np - s);
+    const pts = new Array(np); let dx = 0, dy = 0;
+    for (let i = 0; i < np; i++) { dx += r.vi(); dy += r.vi(); pts[i] = [X(dx), Y(dy)]; }
+    if (hasZ) { let dz = 0; for (let i = 0; i < np; i++) { dz += r.vi(); pts[i].push(dz / g.zs + g.zo); } }
+    if (kind === "mpt") return np === 1 ? { type: "Point", coordinates: pts[0] } : { type: "MultiPoint", coordinates: pts };
+    const parts = []; let o = 0; for (const c of cnt) { parts.push(pts.slice(o, o + c)); o += c; }
+    if (kind === "line") return parts.length === 1 ? { type: "LineString", coordinates: parts[0] } : { type: "MultiLineString", coordinates: parts };
+    // Ko'pburchak: ESRI'da tashqi halqa soat yo'nalishida (ringArea < 0), teshik — teskari
+    const outer = [], holes = [];
+    for (const p of parts) { if (p.length < 4) continue; (ringArea(p) < 0 ? outer : holes).push(p); }
+    if (!outer.length) { outer.push(...holes.splice(0)); }
+    const polys = outer.map(o => [o]);
+    for (const h of holes) { const k = outer.findIndex(o => inRing(h[0], o)); if (k >= 0) polys[k].push(h); else polys.push([h]); }
+    // GeoJSON (RFC 7946): tashqi halqa soat teskari, teshik soat bo'yicha
+    for (const p of polys) p.forEach((ring, i) => { const a = ringArea(ring); if (i === 0 ? a < 0 : a > 0) ring.reverse(); });
+    if (!polys.length) return null;
+    return polys.length === 1 ? { type: "Polygon", coordinates: polys[0] } : { type: "MultiPolygon", coordinates: polys };
+  }
+
+  const pad2 = n => String(n).padStart(2, "0");
+  function oleDate(d, dateOnly) {
+    const ms = Math.round((d - 25569) * 86400000); const t = new Date(ms);
+    if (!isFinite(ms)) return null;
+    const s = `${t.getUTCFullYear()}-${pad2(t.getUTCMonth() + 1)}-${pad2(t.getUTCDate())}`;
+    return dateOnly || (t.getUTCHours() + t.getUTCMinutes() + t.getUTCSeconds() === 0) ? s : `${s} ${pad2(t.getUTCHours())}:${pad2(t.getUTCMinutes())}:${pad2(t.getUTCSeconds())}`;
+  }
+  const guid = b => { const h = [...b].map(x => x.toString(16).padStart(2, "0")); const o = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15].map(i => h[i]); return `{${o.slice(0, 4).join("")}-${o.slice(4, 6).join("")}-${o.slice(6, 8).join("")}-${o.slice(8, 10).join("")}-${o.slice(10).join("")}}`.toUpperCase(); };
+
+  // Bitta jadval: { name, fields, geom, rows: [{oid, props, geometry}] }
+  function readTable(tbuf, xbuf, limit = Infinity) {
+    const r = new R(tbuf);
+    r.i32(); r.i32(); r.i32(); r.i32(); r.i32(); r.i32(); r.i64();
+    const fdo = r.i64(); r.p = fdo;
+    const { fields, geom, gtype } = readFields(r);
+    const nNull = fields.filter(f => f.nullable).length, nb = Math.ceil(nNull / 8);
+    const rows = [];
+    for (const [oid, off] of offsets(xbuf)) {
+      if (rows.length >= limit) break;
+      r.p = off;
+      const size = r.i32(); if (size <= 0) continue;
+      const end = r.p + size;
+      const nulls = r.bytes(nb);
+      let ni = 0; const props = {}; let g = null;
+      for (const f of fields) {
+        if (f.type === T.OID) { props[f.name] = oid; continue; }
+        if (f.nullable) { const isNull = nulls[ni >> 3] & (1 << (ni & 7)); ni++; if (isNull) { if (f.type !== T.GEOM) props[f.name] = null; continue; } }
+        switch (f.type) {
+          case T.I16: props[f.name] = r.i16(); break;
+          case T.I32: props[f.name] = r.i32(); break;
+          case T.F32: props[f.name] = r.f32(); break;
+          case T.F64: props[f.name] = r.f64(); break;
+          case T.I64: props[f.name] = r.i64(); break;
+          case T.DATE: case T.DATEONLY: props[f.name] = oleDate(r.f64(), f.type === T.DATEONLY); break;
+          case T.TIMEONLY: { const d = r.f64(); props[f.name] = oleDate(d).slice(11) || "00:00:00"; break; }
+          case T.DATETZ: props[f.name] = oleDate(r.f64()); r.i16(); break;
+          case T.STR: case T.XML: { const n = r.vu(); props[f.name] = td8.decode(r.bytes(n)); break; }
+          case T.GUID: case T.GLOBALID: props[f.name] = guid(r.bytes(16)); break;
+          case T.GEOM: { const n = r.vu(); try { g = readGeom(r.bytes(n), f); } catch (e) { g = null; } break; }
+          default: { const n = r.vu(); r.p += n; } // binary, raster
+        }
+        if (r.p > end) throw new Error("jadval qatori buzilgan");
+      }
+      rows.push({ oid, props, geometry: g });
+    }
+    return { fields, geom, gtype, rows };
+  }
+
+  // files: [{ name: "a00000009.gdbtable", buf: () => Promise<ArrayBuffer> }] — bitta .gdb papkasidagilar
+  async function read(files, gdbName) {
+    const by = new Map(files.map(f => [f.name.toLowerCase(), f]));
+    const get = n => by.get(n);
+    const cat1 = get("a00000001.gdbtable"), cat2 = get("a00000001.gdbtablx");
+    const notes = [], results = [];
+    let list;
+    if (cat1 && cat2) {
+      const cat = readTable(await cat1.buf(), await cat2.buf());
+      list = cat.rows.map(rw => ({ id: rw.oid, name: rw.props.Name ?? rw.props.name, fmt: rw.props.FileFormat ?? 0 }))
+        .filter(x => x.name && !/^GDB_/i.test(x.name) && x.fmt === 0);
+    } else {
+      list = [...by.keys()].map(k => /^a([0-9a-f]{8})\.gdbtable$/.exec(k)).filter(Boolean).map(m => ({ id: parseInt(m[1], 16), name: null })).filter(x => x.id > 8);
+      notes.push(`${gdbName}: katalog (a00000001) yo'q — jadval nomlari raqam bilan`);
+    }
+    for (const it of list) {
+      const fn = "a" + it.id.toString(16).padStart(8, "0");
+      const tb = get(fn + ".gdbtable"), tx = get(fn + ".gdbtablx");
+      const nm = it.name || fn;
+      if (!tb || !tx) { notes.push(`${gdbName}/${nm}: fayli yetishmayapti (${fn}.gdbtable / .gdbtablx)`); continue; }
+      try {
+        const t = readTable(await tb.buf(), await tx.buf());
+        if (!t.geom) { notes.push(`${gdbName}/${nm}: geometriyasiz jadval (${t.rows.length} qator) — o'tkazib yuborildi`); continue; }
+        const feats = t.rows.filter(rw => rw.geometry).map(rw => ({ type: "Feature", properties: rw.props, geometry: rw.geometry }));
+        if (!feats.length) { notes.push(`${gdbName}/${nm}: obyekt yo'q`); continue; }
+        let first = null;
+        const find = c => { if (first) return; if (typeof c[0] === "number") first = c; else c.forEach(find); };
+        feats.slice(0, 5).forEach(f => find(f.geometry.coordinates));
+        results.push({ kind: "vector", name: nm, geojson: { type: "FeatureCollection", features: feats }, prj: t.geom.wkt && !/^\{B286C06B/i.test(t.geom.wkt) ? t.geom.wkt : null, sample: first, count: feats.length, fmt: "GDB" });
+      } catch (e) { console.error(e); notes.push(`${gdbName}/${nm}: o'qilmadi — ${e.message || e}`); }
+    }
+    if (!results.length && !notes.length) notes.push(`${gdbName}: geobazada xarita qatlami topilmadi`);
+    return { results, notes };
+  }
+
+  window.GDB = { read, readTable };
+})();

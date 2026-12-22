@@ -892,9 +892,27 @@
   addEventListener("drop", e => {
     e.preventDefault(); dragN = 0; document.body.classList.remove("dragging");
     if (!canUp()) { if (e.dataTransfer?.files?.length) toast(NO_UP, true); return; }
-    const files = [...(e.dataTransfer?.files || [])];
+    // Papka tashlansa (masalan .gdb) — ichidagi fayllar yo'li bilan olinadi
+    const ents = [...(e.dataTransfer?.items || [])].map(i => i.webkitGetAsEntry?.()).filter(Boolean);
+    const flat = [...(e.dataTransfer?.files || [])];
+    const tgt = e.target;
+    (ents.some(x => x.isDirectory) ? walkEntries(ents) : Promise.resolve(flat)).then(files => dropTo(files, tgt)).catch(err => toast("Papka o'qilmadi: " + esc(err.message || err), true));
+  });
+  async function walkEntries(ents) {
+    const out = [];
+    const walk = async (ent, path) => {
+      if (ent.isFile) { const f = await new Promise((ok, no) => ent.file(ok, no)); out.push(new File([f], path + f.name, { lastModified: f.lastModified })); }
+      else if (ent.isDirectory) {
+        const rd = ent.createReader(); let batch;
+        do { batch = await new Promise((ok, no) => rd.readEntries(ok, no)); for (const x of batch) await walk(x, path + ent.name + "/"); } while (batch.length);
+      }
+    };
+    for (const x of ents) await walk(x, "");
+    return out;
+  }
+  function dropTo(files, target) {
     if (!files.length) return;
-    const g = e.target.closest?.(".group[data-sec]");
+    const g = target?.closest?.(".group[data-sec]");
     let secId = g && sections.find(s => s.id === g.dataset.sec)?.upload ? g.dataset.sec : null;
     if (!secId) {
       const hasRaster = files.some(f => /\.(tiff?|jpe?g|png)$/i.test(f.name));
@@ -903,7 +921,7 @@
       return handleFiles(files, secId, true);
     }
     handleFiles(files, secId);
-  });
+  }
 
   /* ---------- Obyekt ma'lumoti (popup) ---------- */
   const popup = new ol.Overlay({ element: $("popup"), autoPan: { animation: { duration: 250 } } });
