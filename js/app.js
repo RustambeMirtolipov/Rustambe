@@ -433,7 +433,10 @@
 
   // Umumiy so'rov oynasi: OK / Yopish tugmalari, Esc — yopish, Enter — OK
   // check berilsa — javob { ok, all } ko'rinishida ("hammasiga" katagi bilan)
-  function dialog({ title, text, input, value = "", ok = "OK", cancel = "Yopish", danger, type = "text", check }) {
+  // Oynalar navbat bilan: ikkinchi so'rov birinchisini yopib yubormasin (aks holda birinchi jarayon to'xtab qoladi)
+  let dlgQ = Promise.resolve();
+  function dialog(o) { const p = dlgQ.then(() => dialog1(o)); dlgQ = p.catch(() => {}); return p; }
+  function dialog1({ title, text, input, value = "", ok = "OK", cancel = "Yopish", danger, type = "text", check }) {
     return new Promise(done => {
       const d = $("dlg");
       $("dlgTitle").textContent = title || "";
@@ -664,7 +667,7 @@
     if (item.extent && isFinite(item.extent[0])) map.getView().fit(item.extent, { padding: [40, 40, 40, 40], maxZoom: 18, duration: 500 });
     await saveRec(rec);
     // Kirgan (ruxsatli) foydalanuvchida: boshqa qurilmalarda ham ko'rinishi uchun serverga shaxsiy nusxa
-    window.GPAuth?.autoSync?.(rec).then(ok => { if (ok) { saveRec(rec); render(); } });
+    window.GPAuth?.autoSync?.(rec)?.then(ok => { if (ok) { saveRec(rec); render(); } }).catch(e => console.error(e));
     const w = [...crs.warn, ...(r.warn && r.kind === "vector" ? r.warn : [])];
     if (item.extent && isFinite(item.extent[0]) && !inUzRegion(item.extent)) w.push("qatlam O'zbekiston hududidan tashqariga tushdi — koordinata tizimini tekshiring");
     return { name: r.name, warn: w, item };
@@ -780,32 +783,27 @@
     files = files.filter(f => !drop.has(baseName(f.name)));
     if (!files.length) return toast(`Yuklanmadi (rad etildi): ${esc(skipped.join(", "))}`);
     toast(`Fayllar o'qilmoqda: ${files.length} ta…`);
+    const ok = [];
+    let notes = [];
+    // Har bir qatlam o'qilishi bilan qo'shiladi — rad etilgani yoki xatosi bor fayl qolganlarini to'xtatmaydi
+    const onResult = async r => {
+      const k = baseName(r.name), have = loadedNames();
+      if (have.has(k) && !(await askDup(r.name, have.get(k)))) { skipped.push(r.name); return; }
+      if (sec.split === true && r.kind === "raster") { notes.push(`${r.name}: bu guruhga faqat .shp yuklanadi`); return; }
+      const tsec = auto ? sections.find(s => s.id === (r.kind === "raster" ? "orto" : "imp")) || sec : sec;
+      const a = await addResult(r, tsec); if (a) ok.push(a);
+    };
+    const onStep = (i, n, name) => { if (n > 1) toast(`Yuklanmoqda ${i}/${n}: <b>${esc(name)}</b>${ok.length ? ` · qo'shildi: ${ok.length}` : ""}${skipped.length ? ` · rad etildi: ${skipped.length}` : ""}`); };
     try {
-      const { results, notes } = await Loaders.read(files);
-      // O'qilgandan keyin: arxiv ichidagi va boshqa nomlar bo'yicha ham
-      have = loadedNames();
-      for (let i = results.length - 1; i >= 0; i--) {
-        const k = baseName(results[i].name);
-        if (have.has(k) && !(await askDup(results[i].name, have.get(k)))) { skipped.push(results[i].name); results.splice(i, 1); }
-      }
-      if (skipped.length) notes.push(`Rad etildi (bir xil nom): ${skipped.join(", ")}`);
-      if (sec.split === true) {
-        results.filter(r => r.kind === "raster").forEach(r => notes.push(`${r.name}: bu guruhga faqat .shp yuklanadi`));
-      }
-      const ok = [];
-      for (const r of results) {
-        if (sec.split === true && r.kind === "raster") continue;
-        const tsec = auto ? sections.find(s => s.id === (r.kind === "raster" ? "orto" : "imp")) || sec : sec;
-        try { const a = await addResult(r, tsec); if (a) ok.push(a); }
-        catch (e) { console.error(e); notes.push(`${r.name}: ${e.message}`); }
-      }
-      const lines = ok.map(a => `<b>${esc(a.name)}</b> qo'shildi${a.warn.length ? " — " + esc(a.warn.join("; ")) : ""}`).concat(notes.map(esc));
-      if (lines.length) toast(lines.join("<br>"), !ok.length || notes.length > 0);
-      else toast("Yuklanadigan fayl topilmadi", true);
+      notes = (await Loaders.read(files, onResult, onStep)).notes;
     } catch (e) {
       console.error(e);
-      toast("Xato: " + esc(e.message || e), true);
+      notes.push("Xato: " + (e.message || e));
     }
+    if (skipped.length) notes.push(`Rad etildi (bir xil nom): ${skipped.join(", ")}`);
+    const lines = ok.map(a => `<b>${esc(a.name)}</b> qo'shildi${a.warn.length ? " — " + esc(a.warn.join("; ")) : ""}`).concat(notes.map(esc));
+    if (lines.length) toast((ok.length > 1 ? `<b>Jami qo'shildi: ${ok.length}</b><br>` : "") + lines.join("<br>"), !ok.length || notes.length > 0);
+    else toast("Yuklanadigan fayl topilmadi", true);
   }
 
   /* ---------- Faylni sudrab tashlash ---------- */

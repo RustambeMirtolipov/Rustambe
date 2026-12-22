@@ -537,23 +537,28 @@
   }
 
   // Asosiy kirish nuqtasi: fayllar → o'qilgan ma'lumotlar ro'yxati
-  async function read(files) {
+  // onResult(r): har bir qatlam o'qilishi bilan darhol beriladi (keyingisini o'qishdan oldin kutiladi);
+  // onStep(i, n, name): jarayon ko'rsatkichi. Bitta fayldagi xato qolganlarini to'xtatmaydi.
+  async function read(files, onResult, onStep) {
     const notes = [];
     const list = await expand(files, notes);
     const bundles = bundle(list);
     const results = [];
+    if (onResult) results.push = async (...rs) => { for (const r of rs) { try { await onResult(r); } catch (e) { console.error(e); notes.push(`${r.name}: ${e.message || e}`); } } };
+    let step = 0;
     const rscF = list.find(f => ext(f.name) === "rsc");
     let rscBuf = null;
     for (const b of bundles) {
       const p = b.parts;
+      onStep?.(++step, bundles.length, b.name);
       try {
         const vk = VEC.find(x => p[x]), tk = TABLE.find(x => p[x]);
         const prj = p.prj ? await p.prj.text() : null;
-        const add = r => { if (prj && !r.sure) r.prj = prj; results.push(r); };
-        if (p.shp) results.push(await readVector(b));
+        const add = r => { if (prj && !r.sure) r.prj = prj; return results.push(r); };
+        if (p.shp) await results.push(await readVector(b));
         else if (isPan(p)) {
           if (rscF && !rscBuf) rscBuf = await rscF.buf();
-          results.push(await readPanorama(b, rscBuf));
+          await results.push(await readPanorama(b, rscBuf));
         }
         else if (vk) {
           // bir xil nomli bir nechta format (masalan joy.kml va joy.kmz) — har biri alohida
@@ -561,16 +566,16 @@
           for (const k of ks) {
             const f = p[k], nm = many ? `${b.name}.${k}` : b.name;
             try {
-              if (k === "kml") add(kmlText(await f.text(), nm));
-              else if (k === "kmz") add(await readKmz(f, nm));
-              else if (k === "gpx") add(readGpx(await f.text(), nm));
-              else if (k === "dxf") add(await readDxf(f, nm));
-              else add(readGeojson(await f.text(), nm));
+              if (k === "kml") await add(kmlText(await f.text(), nm));
+              else if (k === "kmz") await add(await readKmz(f, nm));
+              else if (k === "gpx") await add(readGpx(await f.text(), nm));
+              else if (k === "dxf") await add(await readDxf(f, nm));
+              else await add(readGeojson(await f.text(), nm));
             } catch (err) { notes.push(`${nm}: ${err.message || err}`); }
           }
         }
-        else if (RASTER.some(x => p[x])) results.push(await readRaster(b));
-        else if (tk && !RASTER.some(x => p[x])) add(await readTable(p[tk], tk, b.name));
+        else if (RASTER.some(x => p[x])) await results.push(await readRaster(b));
+        else if (tk && !RASTER.some(x => p[x])) await add(await readTable(p[tk], tk, b.name));
         else if (p.dbf || p.shx) notes.push(`${b.name}: .shp fayli yetishmayapti`);
         else if (WORLD.some(x => p[x]) || p.prj) notes.push(`${b.name}: faqat yordamchi fayl (${Object.keys(p).join(", ")}) — asosiy rasm yoki .shp ham kerak`);
       } catch (err) {
