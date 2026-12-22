@@ -89,7 +89,7 @@
       const dir = prefix + f.name.replace(/[^\\/]*$/, "");
       if (f.zipEntry) { const z = f.zipEntry; out.push({ name: nm, dir, blob: () => z.async("blob"), text: () => z.async("string"), buf: () => z.async("arraybuffer") }); }
       else if (f.file) { const g = f.file; out.push({ name: nm, dir, blob: g, text: async () => (await g()).text(), buf: async () => (await g()).arrayBuffer() }); }
-      else out.push({ name: nm, dir, blob: async () => f, text: () => f.text(), buf: () => f.arrayBuffer() });
+      else out.push({ name: nm, dir, src: f, blob: async () => f, text: () => f.text(), buf: () => f.arrayBuffer() });
     }
     return out;
   }
@@ -600,5 +600,59 @@
     return { results, notes };
   }
 
-  window.Loaders = { read, RASTER, tableToPoints };
+  /* ---------- Kompyuterdagi papkaga ulash: rasm o'qilmaydi, faqat joylashuvi (sarlavha) ---------- */
+  async function rasterMeta(b) {
+    const p = b.parts;
+    const e = RASTER.find(x => p[x]);
+    const file = p[e];
+    const wf = WORLD.find(x => p[x]);
+    const world = wf ? parseWorld(await p[wf].text()) : null;
+    const prj = p.prj ? await p.prj.text() : null;
+    const warn = [];
+    let extent = null, epsg = null, width, height, cog = false, levels = 1;
+    if (e === "tif" || e === "tiff") {
+      const tiff = await GeoTIFF.fromBlob(await file.blob());
+      const img = await tiff.getImage();
+      width = img.getWidth(); height = img.getHeight();
+      if (!world) { try { extent = img.getBoundingBox(); } catch { extent = null; } }
+      const gk = img.getGeoKeys ? img.getGeoKeys() : null;
+      if (gk) { const code = gk.ProjectedCSTypeGeoKey || gk.GeographicTypeGeoKey; if (code && code !== 32767) epsg = "EPSG:" + code; }
+      const fd = img.fileDirectory || {};
+      const geoTags = fd.hasTag ? fd.hasTag("ModelTiepoint") || fd.hasTag("ModelTransformation") : !!(fd.ModelTiepoint || fd.ModelTransformation);
+      levels = await tiff.getImageCount().catch(() => 1);
+      cog = !world && !!extent && geoTags;
+      if (!cog && Math.max(width, height) > 10000) warn.push("katta fayl, ichki geobog'lanish yo'q — har ochilganda kichraytirib o'qiladi (sekin)");
+      if (cog && levels === 1 && Math.max(width, height) > MAX_PX) warn.push("overview (piramida) yo'q — kichik masshtabda sekinroq");
+    } else {
+      const url = URL.createObjectURL(await file.blob());
+      try {
+        const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("rasm ochilmadi")); i.src = url; });
+        width = im.naturalWidth; height = im.naturalHeight;
+      } finally { URL.revokeObjectURL(url); }
+    }
+    if (world) extent = worldExtent(world, width, height);
+    if (!extent) throw new Error("geobog'lanish topilmadi — .tfw/.jgw/.pgw (world fayl) kerak");
+    return { kind: "raster", name: b.name, cog, decode: cog ? null : (e === "tif" || e === "tiff" ? "tif" : "img"), path: file.src?.name || file.name,
+      extent, prj, epsg, sample: [(extent[0] + extent[2]) / 2, (extent[1] + extent[3]) / 2], warn, size: [width, height], levels };
+  }
+  async function linkScan(files, onStep) {
+    const notes = [];
+    const list = await expand(files, notes);
+    const bundles = bundle(list).filter(b => RASTER.some(x => b.parts[x]));
+    const results = []; let i = 0;
+    for (const b of bundles) {
+      onStep?.(++i, bundles.length, b.name);
+      try { results.push(await rasterMeta(b)); } catch (err) { console.error(err); notes.push(`${b.name}: ${err.message || err}`); }
+    }
+    return { results, notes };
+  }
+  // Ulangan .tif (ichki geobog'lanishsiz) — ko'rsatish uchun kichraytirib o'qish
+  async function decodeTif(file) {
+    const tiff = await GeoTIFF.fromBlob(file);
+    const img = await tiff.getImage();
+    const w = img.getWidth(), h = img.getHeight(), s = Math.min(1, MAX_PX / Math.max(w, h));
+    return tiffToCanvas(img, Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s)));
+  }
+
+  window.Loaders = { read, RASTER, tableToPoints, linkScan, decodeTif };
 })();
