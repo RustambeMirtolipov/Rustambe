@@ -184,6 +184,7 @@
     gear: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
     cloud: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 19a5 5 0 0 1-.6-10A6.5 6.5 0 0 1 19 9.5a4.8 4.8 0 0 1-1 9.5H7Zm5-10-4 4h3v4h2v-4h3l-4-4Z" fill="currentColor"/></svg>',
     table: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 5h16v14H4Z M4 10h16M4 14.5h16M10 5v14" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>',
+    folder: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
     plus: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2"/></svg>'
   };
 
@@ -195,7 +196,7 @@
     const kidKey = "kids:" + it.id;
     const A = window.GPAuth, ws = !!it.rec?.ws, onSrv = !ws && !!(it.rec?.remote || it.rec?.srv), priv = !!it.rec?.priv;
     const isPub = onSrv && !priv;
-    const share = !ws && A?.canEdit() && sec.upload && !child && it.rec && (!it.rec.remote || priv)
+    const share = !ws && A?.canEdit() && sec.upload && !child && it.rec && !it.rec.link && (!it.rec.remote || priv)
       ? `<button data-act="share" class="${isPub ? "on" : ""}" title="${isPub ? "Umumiy (hamma ruxsatli foydalanuvchi ko'radi)" : "Umumiyga chiqarish — ruxsatli foydalanuvchilar ko'radi"}" aria-label="Umumiyga chiqarish">${icon.cloud}</button>` : "";
     const cloud = onSrv ? `<i class="cloud-mark${priv ? " priv" : ""}" title="${priv ? "Shaxsiy: serverda, faqat sizning qurilmalaringizda" : "Umumiy qatlam (serverda)" + (it.rec.author ? " · " + esc(it.rec.author) : "")}">${priv ? "⟳" : "☁"}</i>` : "";
     const kids = it.children ? `<button data-act="kids" title="Ichki qatlamlar" aria-label="Ichki qatlamlarni yoyish" aria-expanded="${!collapsed.has(kidKey)}" class="${collapsed.has(kidKey) ? "" : "on"}">${icon.caret}</button>` : "";
@@ -246,6 +247,7 @@
         <div class="g-head" data-act="toggle" role="button" tabindex="0" aria-expanded="${!collapsed.has(sec.id)}">${icon.caret}
           <span class="g-icon" style="background:${sec.color}">${esc(sec.short)}</span>
           <span class="g-title">${esc(sec.title)}</span><span class="g-count">${n}</span>${gvis}
+          ${sec.id === "orto" ? `<button class="g-up" data-act="linkdir" data-sec="${sec.id}" title="Kompyuterdagi papkadan ulash — fayllar yuklanmaydi, to'g'ridan-to'g'ri diskdan ko'rsatiladi (faqat shu kompyuterda)" aria-label="Papkadan ulash">${icon.folder}</button>` : ""}
           ${sec.upload ? `<button class="g-up" data-act="upload" data-sec="${sec.id}" title="Fayl yuklash" aria-label="${esc(sec.title)}: fayl yuklash">${icon.plus}</button>` : ""}</div>
         <div class="g-body">${empty}${body}</div></div>`;
     }).join("");
@@ -291,6 +293,7 @@
     const t = e.target.closest("[data-act]");
     if (!t) return;
     const act = t.dataset.act;
+    if (act === "linkdir") { e.stopPropagation(); if (!canUp()) return toast(NO_UP, true); return linkDir(t.dataset.sec); }
     if (act === "upload") { e.stopPropagation(); const us = sections.find(s => s.id === t.dataset.sec); return us?.onAdd ? us.onAdd() : pickFiles(t.dataset.sec); }
     if (act === "gvis") { e.stopPropagation(); return setGroupVis(t.dataset.sec, t.checked); }
     if (act === "toggle") return toggleKey(t.closest(".group").dataset.sec);
@@ -652,6 +655,10 @@
         if (n > 1 && n <= 80) field = r.splitBy;
       }
       Object.assign(rec, { gj: r.geojson, field, orig: canRe ? r.orig : null, fmt: r.fmt || "", points: !!r.points });
+    } else if (r.link) {
+      // Kompyuterdagi papkaga ulangan: rasm saqlanmaydi, faqat yo'li va joylashuvi
+      Object.assign(rec, { link: r.link, cog: !!r.cog, decode: r.decode, extent: r.extent, size: r.size, levels: r.levels });
+      crs.warn = crs.warn.concat(r.warn || []);
     } else if (r.cog) {
       Object.assign(rec, { cog: true, blob: r.blob, extent: r.extent, size: r.size, levels: r.levels });
       crs.warn = crs.warn.concat(r.warn || []);
@@ -667,7 +674,7 @@
     if (item.extent && isFinite(item.extent[0])) map.getView().fit(item.extent, { padding: [40, 40, 40, 40], maxZoom: 18, duration: 500 });
     await saveRec(rec);
     // Kirgan (ruxsatli) foydalanuvchida: boshqa qurilmalarda ham ko'rinishi uchun serverga shaxsiy nusxa
-    window.GPAuth?.autoSync?.(rec)?.then(ok => { if (ok) { saveRec(rec); render(); } }).catch(e => console.error(e));
+    if (!rec.link) window.GPAuth?.autoSync?.(rec)?.then(ok => { if (ok) { saveRec(rec); render(); } }).catch(e => console.error(e));
     const w = [...crs.warn, ...(r.warn && r.kind === "vector" ? r.warn : [])];
     if (item.extent && isFinite(item.extent[0]) && !inUzRegion(item.extent)) w.push("qatlam O'zbekiston hududidan tashqariga tushdi — koordinata tizimini tekshiring");
     return { name: r.name, warn: w, item };
@@ -700,9 +707,20 @@
     L.busy = true;
     try {
       const rec = it.rec, code = L.code;
-      let real;
-      if (rec.cog) {
-        const src = rec.blob ? { blob: rec.blob } : { url: await rec.getUrl() };
+      let real, lf = null;
+      if (rec.link) {
+        try { lf = await linkFile(rec); }
+        catch (e) { if (e.needPerm) { L.needPerm = true; permHint(); return; } throw e; }
+        L.needPerm = false;
+      }
+      if (rec.link && !rec.cog) {
+        let url;
+        if (rec.decode === "tif") { const cv = await Loaders.decodeTif(lf); url = URL.createObjectURL(await new Promise(ok => cv.toBlob(ok, "image/png"))); }
+        else url = URL.createObjectURL(lf);
+        it.urls.push(url);
+        real = new ol.layer.Image({ zIndex: 10, source: new ol.source.ImageStatic({ url, imageExtent: rec.extent, projection: code, interpolate: true }) });
+      } else if (rec.cog) {
+        const src = lf ? { blob: lf } : rec.blob ? { blob: rec.blob } : { url: await rec.getUrl() };
         const source = new ol.source.GeoTIFF({ sources: [src], projection: code, convertToRGB: "auto", interpolate: true });
         real = new ol.layer.WebGLTile({ zIndex: 10, source });
         source.on("change", async () => {
@@ -724,6 +742,58 @@
       if (!rasErr.has(it)) { rasErr.add(it); toast(`<b>${esc(it.title)}</b>: rastr ochilmadi — ${esc(e.message || e)}`, true); }
     } finally { L.busy = false; }
   }
+  /* ---------- Kompyuterdagi papka (File System Access API, Chrome/Edge) ---------- */
+  const dirs = new Map(); // pid → FileSystemDirectoryHandle (IndexedDB'da saqlanadi)
+  async function linkFile(rec) {
+    const h = dirs.get(rec.link.dir);
+    if (!h) throw new Error("papka ulanmagan — qayta ulang");
+    if ((await h.queryPermission({ mode: "read" })) !== "granted") { const e = new Error("ruxsat kerak"); e.needPerm = true; throw e; }
+    const parts = rec.link.path.split("/");
+    let d = h;
+    for (const seg of parts.slice(0, -1)) d = await d.getDirectoryHandle(seg);
+    return (await d.getFileHandle(parts.at(-1))).getFile();
+  }
+  function permHint() {
+    const el = $("linkPerm"); if (!el) return;
+    const need = [...lazyR].some(i => i.lazy?.needPerm && i.layer.getVisible());
+    el.hidden = !need;
+  }
+  async function askPerm() {
+    for (const h of dirs.values()) { try { if ((await h.queryPermission({ mode: "read" })) !== "granted") await h.requestPermission({ mode: "read" }); } catch (e) { console.error(e); } }
+    lazyR.forEach(i => { if (i.lazy) i.lazy.needPerm = false; });
+    permHint(); rasUpdate();
+  }
+  async function walkDir(h, path, out) {
+    for await (const [name, ent] of h.entries()) {
+      if (ent.kind === "directory") await walkDir(ent, path + name + "/", out);
+      else if (/\.(tiff?|jpe?g|png|tfw|tifw|jgw|jpgw|pgw|pngw|wld|prj)$/i.test(name)) { const f = await ent.getFile(); out.push(new File([f], path + name)); }
+    }
+    return out;
+  }
+  async function linkDir(secId) {
+    if (!window.showDirectoryPicker) return dialog({ title: "Papkadan ulash", text: "Bu imkoniyat faqat kompyuterdagi Chrome yoki Edge brauzerida ishlaydi (Firefox/Safari va telefonda yo'q). Fayllarni + tugmasi bilan yuklang.", cancel: "Yopish", ok: "OK" });
+    let h;
+    try { h = await window.showDirectoryPicker({ id: "gp-orto", mode: "read" }); } catch (e) { return; } // bekor qilindi
+    const sec = sections.find(s => s.id === secId);
+    toast(`"${esc(h.name)}" papkasi ko'rilmoqda…`);
+    let files;
+    try { files = await walkDir(h, "", []); } catch (e) { return toast("Papka o'qilmadi: " + esc(e.message || e), true); }
+    if (!files.some(f => /\.(tiff?|jpe?g|png)$/i.test(f.name))) return toast(`"${esc(h.name)}" papkasida .tif/.jpg/.png rasm topilmadi`, true);
+    // Avval shu papka ulanganmi — bir xil papka qayta tanlansa, eski yozuv ishlatiladi
+    let pid = null;
+    for (const [k, v] of dirs) { try { if (await v.isSameEntry(h)) { pid = k; break; } } catch {} }
+    if (!pid) { pid = "dir_" + Date.now(); dirs.set(pid, h); await DB.put({ pid, sec: "__dir", handle: h, name: h.name, t: Date.now() }).catch(e => console.error(e)); }
+    const have = loadedNames(), ok = [], skip = [];
+    const { results, notes } = await Loaders.linkScan(files, (i, n, name) => toast(`Papka: ${i}/${n} — <b>${esc(name)}</b>${ok.length ? ` · ulandi: ${ok.length}` : ""}`));
+    for (const r of results) {
+      if (have.has(baseName(r.name))) { skip.push(r.name); continue; }
+      r.link = { dir: pid, path: r.path };
+      try { const a = await addResult(r, sec); if (a) ok.push(a); } catch (e) { console.error(e); notes.push(`${r.name}: ${e.message || e}`); }
+    }
+    if (skip.length) notes.push(`Allaqachon bor (o'tkazib yuborildi): ${skip.length} ta`);
+    toast(`<b>"${esc(h.name)}"</b> papkasidan ${ok.length} ta ortofoto ulandi — fayllar yuklanmadi, diskdan o'qiladi (faqat shu kompyuterda ko'rinadi).${notes.length ? "<br>" + notes.map(esc).join("<br>") : ""}`, !ok.length);
+  }
+
   let rasT = null;
   const rasUpdate = () => { clearTimeout(rasT); rasT = setTimeout(rasRun, 120); };
   function rasRun() {
@@ -758,6 +828,7 @@
     if (el) { el.hidden = !hidden; el.textContent = `${hidden} ta rastr ramka bilan ko'rsatilgan — ko'rish uchun yaqinlashtiring`; }
   }
   map.on("moveend", rasUpdate);
+  $("linkPerm")?.addEventListener("click", askPerm);
   map.getLayers().on("remove", rasUpdate);
 
   // Saqlangan yozuvdan xarita qatlamini yasash
@@ -795,7 +866,7 @@
       layer.set("title", rec.name);
       const mb = (rec.blob?.size || rec.bytes || 0) / 1048576;
       item = { id: ++uid, title: rec.name, layer, color: rec.color, extent: ol.proj.transformExtent(rec.extent, code, "EPSG:3857"), urls: [], lazy: { code, real: null, busy: false },
-        meta: `${rec.title} · ${(rec.size || []).join("×")} px${mb ? ` · ${mb >= 1 ? mb.toFixed(0) + " MB" : "<1 MB"}` : ""}${rec.cog ? ` · to'liq aniqlik${rec.levels > 1 ? ", " + rec.levels + " daraja" : ""}` : ""}` };
+        meta: `${rec.link ? "💻 kompyuterdagi papkadan · " : ""}${rec.title} · ${(rec.size || []).join("×")} px${mb ? ` · ${mb >= 1 ? mb.toFixed(0) + " MB" : "<1 MB"}` : ""}${rec.cog ? ` · to'liq aniqlik${rec.levels > 1 ? ", " + rec.levels + " daraja" : ""}` : ""}` };
       lazyR.add(item); rasUpdate();
     }
     item.rec = rec;
@@ -814,6 +885,7 @@
     if (!recs?.length) return;
     recs.sort((a, b) => a.t - b.t);
     let n = 0;
+    for (const rec of recs) if (rec.sec === "__dir" && rec.handle) dirs.set(rec.pid, rec.handle);
     for (const rec of recs) {
       const sec = sections.find(x => x.id === rec.sec && x.upload);
       if (!sec) continue;

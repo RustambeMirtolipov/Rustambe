@@ -193,7 +193,7 @@
 
   // Yangi yuklangan qatlam: kirgan va ruxsati bor foydalanuvchida shaxsiy nusxa serverga
   async function autoSync(rec) {
-    if (!sb || !user || !canEdit() || !migrated || rec.srv || rec.remote) return false;
+    if (!sb || !user || !canEdit() || !migrated || rec.srv || rec.remote || rec.link) return false;
     if (rec.kind === "raster" && rec.blob?.size > MAXF) {
       G.toast(`<b>${esc(rec.name)}</b> ${(rec.blob.size / 1048576).toFixed(0)} MB — 50 MB dan katta, faqat shu qurilmada saqlandi.`, true);
       return false;
@@ -365,7 +365,7 @@
   async function syncAllLocal() {
     if (sweeping || !migrated) return;
     sweeping = true;
-    const todo = G.sections.flatMap(s => s.items.filter(i => i.rec && !i.rec.srv && !i.rec.remote && !i.rec.ws));
+    const todo = G.sections.flatMap(s => s.items.filter(i => i.rec && !i.rec.srv && !i.rec.remote && !i.rec.ws && !i.rec.link));
     let ok = 0; const big = [];
     for (const it of todo) {
       if (it.rec.kind === "raster" && it.rec.blob?.size > MAXF) { big.push(it.rec.name); continue; }
