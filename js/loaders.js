@@ -10,7 +10,7 @@
     dwg: "DWG — AutoCAD'ning yopiq formati, brauzerda o'qilmaydi. AutoCAD'da Save As → \"AutoCAD DXF\" qilib, .dxf ni yuklang",
     map: "Panorama .map uchun yonidagi fayllar ham kerak (.hdr, .dat, .sem va .rsc) — butun papkani .zip qilib yuklang",
     tab: "MapInfo .tab hozircha o'qilmaydi — MapInfo'da .shp yoki .kml ga eksport qiling",
-    gdb: "ArcGIS geobazasi (.gdb) brauzerda o'qilmaydi — ArcGIS'da qatlamni .shp yoki .kml ga eksport qiling",
+    gdb: "papkaning o'zi kelmadi — .gdb papkasini xaritaga sudrab tashlang, .zip/.rar qilib yuklang yoki ichidagi hamma fayllarni belgilab tanlang",
     lyr: "ArcGIS .lyr faqat uslub fayli, ichida ma'lumot yo'q — asl .shp ni yuklang",
     lyrx: "ArcGIS .lyrx faqat uslub fayli, ichida ma'lumot yo'q — asl .shp ni yuklang",
     mxd: "ArcMap loyiha fayli (.mxd) ichida ma'lumot yo'q — qatlamlarni .shp/.kml qilib eksport qiling",
@@ -541,16 +541,30 @@
   // onStep(i, n, name): jarayon ko'rsatkichi. Bitta fayldagi xato qolganlarini to'xtatmaydi.
   async function read(files, onResult, onStep) {
     const notes = [];
-    const list = await expand(files, notes);
+    let list = await expand(files, notes);
+    // ESRI File Geodatabase: a00000009.gdbtable va h.k. — papka bo'yicha guruhlanadi
+    const isGdb = f => /^a[0-9a-f]{8}\.(.+\.)?(gdbtable|gdbtablx|gdbindexes|atx|spx|freelist|horizon)$/i.test(f.name);
+    const gdbs = new Map();
+    for (const f of list) if (isGdb(f)) { const d = f.dir || ""; gdbs.has(d) || gdbs.set(d, []); gdbs.get(d).push(f); }
+    if (gdbs.size) list = list.filter(f => !isGdb(f));
     const bundles = bundle(list);
     const results = [];
     if (onResult) results.push = async (...rs) => { for (const r of rs) { try { await onResult(r); } catch (e) { console.error(e); notes.push(`${r.name}: ${e.message || e}`); } } };
     let step = 0;
+    for (const [d, fs] of gdbs) {
+      const gname = (d.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Geobaza").replace(/\.gdb$/i, "");
+      onStep?.(++step, bundles.length + gdbs.size, gname + ".gdb");
+      try {
+        const g = await window.GDB.read(fs, gname);
+        notes.push(...g.notes);
+        for (const r of g.results) await results.push(r);
+      } catch (err) { console.error(err); notes.push(`${gname}.gdb: o'qilmadi — ${err.message || err}`); }
+    }
     const rscF = list.find(f => ext(f.name) === "rsc");
     let rscBuf = null;
     for (const b of bundles) {
       const p = b.parts;
-      onStep?.(++step, bundles.length, b.name);
+      onStep?.(++step, bundles.length + gdbs.size, b.name);
       try {
         const vk = VEC.find(x => p[x]), tk = TABLE.find(x => p[x]);
         const prj = p.prj ? await p.prj.text() : null;
