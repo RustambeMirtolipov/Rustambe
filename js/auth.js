@@ -122,13 +122,30 @@
     if (error) { $("usersList").innerHTML = `<p class="hint err">${esc(error.message)}</p>`; return; }
     const pend = data.filter(u => u.role === "pending").length;
     $("usersInfo").textContent = `${data.length} ta foydalanuvchi${pend ? ` · ${pend} tasi ruxsat kutmoqda` : ""}`;
-    $("usersList").innerHTML = `<table class="utab"><thead><tr><th>F.I.Sh / email</th><th>Sana</th><th>Rol</th></tr></thead><tbody>${data.map(u => `
+    $("usersList").innerHTML = `<table class="utab"><thead><tr><th>F.I.Sh / email</th><th>Sana</th><th>Rol</th><th></th></tr></thead><tbody>${data.map(u => `
       <tr data-id="${u.id}" class="${u.role === "pending" ? "pend" : ""}"><td><b>${esc(u.full_name || "—")}</b><br><small>${esc(u.email)}</small></td>
       <td><small>${new Date(u.created_at).toLocaleDateString("uz")}</small></td>
-      <td>${u.id === user.id ? `<span class="rbadge">${ROLES[u.role]}</span>` : `<button type="button" class="dd-btn light sm" data-role="${u.role}">${ROLES[u.role]}</button>`}</td></tr>`).join("")}</tbody></table>`;
+      <td>${u.id === user.id ? `<span class="rbadge">${ROLES[u.role]}</span>` : `<button type="button" class="dd-btn light sm" data-role="${u.role}">${ROLES[u.role]}</button>`}</td>
+      <td>${u.id === user.id ? "" : `<button type="button" class="u-act" data-revoke ${u.role === "pending" ? "disabled" : ""} title="Rolni bekor qilish (Kutilmoqda holatiga)">Rolni olish</button><button type="button" class="u-act danger" data-udel data-name="${esc(u.full_name || u.email)}" title="Foydalanuvchini butunlay o'chirish">O'chirish</button>`}</td></tr>`).join("")}</tbody></table>`;
   }
   udlg.addEventListener("click", e => {
     if (e.target === udlg || e.target.closest("#usersX")) { G.closeDd(); udlg.hidden = true; return; }
+    const rv = e.target.closest("button[data-revoke]");
+    if (rv) {
+      const id = rv.closest("tr").dataset.id;
+      return sb.from("profiles").update({ role: "pending" }).eq("id", id).then(({ error }) => { if (error) G.toast("Rol bekor qilinmadi: " + esc(error.message), true); openUsers(); });
+    }
+    const dl = e.target.closest("button[data-udel]");
+    if (dl) {
+      const id = dl.closest("tr").dataset.id;
+      return G.dialog({ title: "Foydalanuvchini o'chirish", text: `"${dl.dataset.name}" butunlay o'chirilsinmi? Hisobi va chizmalari o'chadi (yuklagan qatlamlari qoladi), qayta tiklab bo'lmaydi. U yana ro'yxatdan o'tsa, "Kutilmoqda" bo'lib qaytadi.`, ok: "O'chirish", danger: true })
+        .then(async yes => {
+          if (!yes) return;
+          const { error } = await sb.rpc("admin_delete_user", { uid: id });
+          if (error) return G.toast("O'chirilmadi: " + esc(error.message), true);
+          G.toast("Foydalanuvchi o'chirildi"); openUsers();
+        });
+    }
     const b = e.target.closest("button[data-role]");
     if (!b) return;
     const id = b.closest("tr").dataset.id;
