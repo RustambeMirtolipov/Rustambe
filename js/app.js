@@ -920,7 +920,7 @@
     };
     const onStep = (i, n, name) => { if (n > 1) toast(`Yuklanmoqda ${i}/${n}: <b>${esc(name)}</b>${ok.length ? ` · qo'shildi: ${ok.length}` : ""}${skipped.length ? ` · rad etildi: ${skipped.length}` : ""}`); };
     try {
-      notes = (await Loaders.read(files, onResult, onStep)).notes;
+      notes = (await Loaders.read(files, onResult, onStep)).notes.concat(notes);
     } catch (e) {
       console.error(e);
       notes.push("Xato: " + (e.message || e));
