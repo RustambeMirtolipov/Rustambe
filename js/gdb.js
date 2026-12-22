@@ -20,45 +20,51 @@
     vi() { let c = this.b[this.p++]; const neg = c & 0x40; let r = c & 0x3f, m = 64; while (c & 0x80) { c = this.b[this.p++]; r += (c & 0x7f) * m; m *= 128; } return neg ? -r : r; }
   }
 
+  let utf8 = true; // jadval sarlavhasida: matnlar UTF-8 yoki UTF-16
   const T = { I16: 0, I32: 1, F32: 2, F64: 3, STR: 4, DATE: 5, OID: 6, GEOM: 7, BIN: 8, RASTER: 9, GUID: 10, GLOBALID: 11, XML: 12, I64: 13, DATEONLY: 14, TIMEONLY: 15, DATETZ: 16 };
 
-  function readFields(r) {
-    r.i32(); // header size
+  // alwaysDef: standart qiymat uzunligi baytlari doim yoziladi (ArcGIS/GDAL) — aks holda faqat flag & 4 bo'lsa
+  function readFields(r, alwaysDef = true) {
+    const start = r.p, hsize = r.i32(); // header size
     const ver = r.i32();
     if (ver !== 4 && ver !== 6) throw new Error(`geobaza versiyasi qo'llab-quvvatlanmaydi (${ver}) — ArcGIS 10 yoki undan yangi kerak`);
     const flags = r.u32();
-    const n = r.i16();
+    const tHasM = !!(flags & (1 << 30)), tHasZ = !!(flags & (1 << 31));
+    utf8 = !!(flags & 0x100);
+    const n = r.u16();
     const fields = []; let geom = null;
     for (let i = 0; i < n; i++) {
       const name = r.str16(r.u8()); r.str16(r.u8());
       const type = r.u8(); const f = { name, type, nullable: false };
       if (type === T.OID) { r.u8(); r.u8(); }
-      else if (type === T.GEOM) {
+      else if (type === T.GEOM || type === T.RASTER) {
+        // GDAL filegdbtable.cpp bilan bir xil tartibda
         r.u8(); f.nullable = !!(r.u8() & 1);
+        if (type === T.RASTER) r.str16(r.u8());
         const wl = r.u16(); f.wkt = td16.decode(r.bytes(wl));
         const gf = r.u8(); f.hasM = !!(gf & 2); f.hasZ = !!(gf & 4);
-        f.xo = r.f64(); f.yo = r.f64(); f.xys = r.f64();
-        if (f.hasM) { f.mo = r.f64(); f.ms = r.f64(); }
-        if (f.hasZ) { f.zo = r.f64(); f.zs = r.f64(); }
-        r.f64(); if (f.hasM) r.f64(); if (f.hasZ) r.f64(); // tolerances
-        r.f64(); r.f64(); r.f64(); r.f64(); // xmin ymin xmax ymax
-        // ixtiyoriy z/m chegaralari, so'ng fazoviy indeks to'ri: 0 bayt + int32 (1..3) + double'lar
-        for (let k = 0; k < 6; k++) {
-          if (r.b[r.p] === 0) { const g = r.v.getInt32(r.p + 1, true); if (g >= 1 && g <= 3) { r.p += 5; r.p += 8 * g; break; } }
-          r.p += 8;
+        if (type === T.GEOM || gf > 0) {
+          f.xo = r.f64(); f.yo = r.f64(); f.xys = r.f64();
+          if (f.hasM) { f.mo = r.f64(); f.ms = r.f64(); }
+          if (f.hasZ) { f.zo = r.f64(); f.zs = r.f64(); }
+          r.f64(); if (f.hasM) r.f64(); if (f.hasZ) r.f64(); // tolerances
         }
-        geom = f;
-      } else if (type === T.STR) { r.i32(); const fl = r.u8(); f.nullable = !!(fl & 1); if (fl & 4) { const n = r.vu(); r.p += n; } }
-      else if (type === T.RASTER) {
-        r.u8(); f.nullable = !!(r.u8() & 1); r.str16(r.u8());
-        const wl = r.u16(); r.p += wl; const rf = r.u8();
-        if (rf) { r.p += 24; if (rf & 2) r.p += 16; if (rf & 4) r.p += 16; r.p += 8; if (rf & 2) r.p += 8; if (rf & 4) r.p += 8; r.p += 32; }
-        r.u8();
-      } else if (type === T.BIN || type === T.GUID || type === T.GLOBALID || type === T.XML) { r.u8(); f.nullable = !!(r.u8() & 1); }
-      else { r.u8(); const fl = r.u8(); f.nullable = !!(fl & 1); if (fl & 4) { const n = r.u8(); r.p += n; } }
+        if (type === T.RASTER) { f.rtype = r.u8(); }
+        else {
+          r.f64(); r.f64(); r.f64(); r.f64(); // xmin ymin xmax ymax
+          if (tHasZ) { r.f64(); r.f64(); }
+          if (tHasM) { r.f64(); r.f64(); }
+          r.u8(); const g = r.u32(); if (g < 1 || g > 3) throw new Error("fazoviy indeks to'ri o'qilmadi"); r.p += 8 * g;
+          geom = f;
+        }
+      } else if (type === T.STR) { r.i32(); const fl = r.u8(); f.nullable = !!(fl & 1); if (alwaysDef || fl & 4) { const n = r.vu(); r.p += n; } }
+      else if (type === T.BIN || type === T.GUID || type === T.GLOBALID || type === T.XML) { r.u8(); f.nullable = !!(r.u8() & 1); }
+      else { r.u8(); const fl = r.u8(); f.nullable = !!(fl & 1); if (alwaysDef || fl & 4) { const n = r.u8(); r.p += n; } }
       fields.push(f);
     }
-    return { fields, geom, gtype: flags & 0xff };
+    // Tekshiruv: maydonlar bo'limi sarlavhadagi o'lchamda tugashi kerak
+    const ok = Math.abs(r.p - (start + 4 + hsize)) <= 2 && fields.every(f => f.name && /^[^\u0000-\u001f]+$/.test(f.name));
+    return { fields, geom, gtype: flags & 0xff, ok, ver };
   }
 
   // .gdbtablx: qator raqami → .gdbtable dagi siljish (0 = o'chirilgan)
@@ -70,7 +76,7 @@
     const tail = 16 + n1024 * 1024 * sz;
     let sparse = null;
     if (n1024 && xbuf.byteLength >= tail + 16) {
-      const t = new R(xbuf, tail), words = t.i32(); t.i32(); const nb = t.i32(); t.i32();
+      const t = new R(xbuf, tail), words = t.i32(), nb = t.i32(); t.i32(); t.i32(); // nb — jami bloklar (bitmap bitlari)
       if (words) { sparse = []; for (let b = 0; b < nb; b++) if (r.b[tail + 16 + (b >> 3)] & (1 << (b & 7))) sparse.push(b); }
     }
     if (sparse) {
@@ -136,9 +142,12 @@
     const r = new R(tbuf);
     r.i32(); r.i32(); r.i32(); r.i32(); r.i32(); r.i32(); r.i64();
     const fdo = r.i64(); r.p = fdo;
-    const { fields, geom, gtype } = readFields(r);
+    let h, err1; try { h = readFields(r, true); } catch (e) { h = { ok: false }; err1 = e; }
+    if (!h.ok) { r.p = fdo; let h2; try { h2 = readFields(r, false); } catch (e) { h2 = { ok: false }; } if (h2.ok || !h.fields) h = h2; }
+    if (!h.fields) throw err1 || new Error("maydonlar tavsifi o'qilmadi");
+    const { fields, geom, gtype } = h;
     const nNull = fields.filter(f => f.nullable).length, nb = Math.ceil(nNull / 8);
-    const rows = [];
+    const rows = []; let badGeom = 0, badRow = 0, firstErr = "";
     for (const [oid, off] of offsets(xbuf)) {
       if (rows.length >= limit) break;
       r.p = off;
@@ -158,20 +167,27 @@
           case T.DATE: case T.DATEONLY: props[f.name] = oleDate(r.f64(), f.type === T.DATEONLY); break;
           case T.TIMEONLY: { const d = r.f64(); props[f.name] = oleDate(d).slice(11) || "00:00:00"; break; }
           case T.DATETZ: props[f.name] = oleDate(r.f64()); r.i16(); break;
-          case T.STR: case T.XML: { const n = r.vu(); props[f.name] = td8.decode(r.bytes(n)); break; }
+          case T.STR: case T.XML: { const n = r.vu(); props[f.name] = (utf8 || f.type === T.XML ? td8 : td16).decode(r.bytes(n)); break; }
           case T.GUID: case T.GLOBALID: props[f.name] = guid(r.bytes(16)); break;
-          case T.GEOM: { const n = r.vu(); try { g = readGeom(r.bytes(n), f); } catch (e) { g = null; } break; }
-          default: { const n = r.vu(); r.p += n; } // binary, raster
+          case T.GEOM: { const n = r.vu(); try { g = readGeom(r.bytes(n), f); } catch (e) { g = null; badGeom++; if (badGeom === 1) console.warn("gdb geometriya", e); } break; }
+          case T.RASTER: { if (f.rtype === 1) r.p += 4; else { const n = r.vu(); r.p += n; } break; }
+          default: { const n = r.vu(); r.p += n; } // binary
         }
-        if (r.p > end) throw new Error("jadval qatori buzilgan");
+        if (r.p > end) break;
       }
+      if (r.p > end) { badRow++; firstErr ||= `qator ${oid}: uzunligi ${size}, o'qildi ${r.p - end + size}`; continue; }
       rows.push({ oid, props, geometry: g });
     }
-    return { fields, geom, gtype, rows };
+    if (!rows.length && badRow) throw new Error(`jadval qatorlari o'qilmadi (${badRow} ta) — ${firstErr}. v${h.ver}${h.ok ? "" : ", sarlavha mos emas"}; maydon turlari: ${fields.map(f => f.name + ":" + f.type + (f.nullable ? "?" : "")).join(", ")}`);
+    return { fields, geom, gtype, rows, badGeom, badRow };
   }
 
   // files: [{ name: "a00000009.gdbtable", buf: () => Promise<ArrayBuffer> }] — bitta .gdb papkasidagilar
   async function read(files, gdbName) {
+    try { return await read1(files, gdbName); }
+    catch (e) { return { results: [], notes: [`${gdbName}: o'qilmadi — ${e.message || e}`] }; }
+  }
+  async function read1(files, gdbName) {
     const by = new Map(files.map(f => [f.name.toLowerCase(), f]));
     const get = n => by.get(n);
     const cat1 = get("a00000001.gdbtable"), cat2 = get("a00000001.gdbtablx");
@@ -194,7 +210,11 @@
         const t = readTable(await tb.buf(), await tx.buf());
         if (!t.geom) { notes.push(`${gdbName}/${nm}: geometriyasiz jadval (${t.rows.length} qator) — o'tkazib yuborildi`); continue; }
         const feats = t.rows.filter(rw => rw.geometry).map(rw => ({ type: "Feature", properties: rw.props, geometry: rw.geometry }));
-        if (!feats.length) { notes.push(`${gdbName}/${nm}: obyekt yo'q`); continue; }
+        const noG = t.rows.length - feats.length;
+        if (t.badRow) notes.push(`${gdbName}/${nm}: ${t.badRow} ta qator o'qilmadi`);
+        if (t.badGeom) notes.push(`${gdbName}/${nm}: ${t.badGeom} ta obyekt geometriyasi o'qilmadi`);
+        if (!feats.length) { notes.push(`${gdbName}/${nm}: ${t.rows.length ? `${t.rows.length} ta yozuv bor, lekin geometriyasi bo'sh` : "qatlam bo'sh (0 ta yozuv)"}`); continue; }
+        if (noG - t.badGeom > 0) notes.push(`${gdbName}/${nm}: ${noG - t.badGeom} ta yozuvda geometriya yo'q — o'tkazib yuborildi`);
         let first = null;
         const find = c => { if (first) return; if (typeof c[0] === "number") first = c; else c.forEach(find); };
         feats.slice(0, 5).forEach(f => find(f.geometry.coordinates));
