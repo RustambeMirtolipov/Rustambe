@@ -17,16 +17,14 @@ window.PORTAL = {
   // Fon (asos) xaritalar. Bir vaqtda bittasi yoqiladi.
   // Eslatma: Google plitalarini ochiq saytda ishlatish uchun Google Maps Platform litsenziyasi kerak.
   basemaps: [
-    { id: "g_sat",  group: "Google xarita", title: "Sputnik (rastr)",       url: "https://mt{0-3}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}", max: 21, attr: "© Google" },
-    { id: "g_hyb",  group: "Google xarita", title: "Sputnik + yozuvlar",     url: "https://mt{0-3}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", max: 21, attr: "© Google" },
-    { id: "g_ter",  group: "Google xarita", title: "Relyef",                 url: "https://mt{0-3}.google.com/vt/lyrs=p&x={x}&y={y}&z={z}", max: 20, attr: "© Google" },
-    { id: "g_map",  group: "Google xarita", title: "Oddiy xarita",           url: "https://mt{0-3}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", max: 21, attr: "© Google" },
-    { id: "topo",   group: "Boshqa manbalar", title: "Topografik xarita (OpenTopoMap)", url: "https://{a-c}.tile.opentopomap.org/{z}/{x}/{y}.png", max: 17, attr: "© OpenStreetMap, SRTM | © OpenTopoMap (CC-BY-SA)" },
-    { id: "esri",   group: "Boshqa manbalar", title: "Sputnik (Esri)",        url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", max: 19, attr: "© Esri, Maxar" },
-    { id: "hill",   group: "Boshqa manbalar", title: "Relyef soyasi (Esri)",  url: "https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}", max: 16, attr: "© Esri" },
-    { id: "osm",    group: "Boshqa manbalar", title: "OpenStreetMap",         url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", max: 19, attr: "© OpenStreetMap" },
-    { id: "none",   group: "Boshqa manbalar", title: "Fonsiz",                url: null }
+    { id: "g_sat", title: "Sputnik", url: "https://mt{0-3}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}", max: 21, attr: "© Google",
+      labelsUrl: "https://mt{0-3}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}" },
+    { id: "topo",  title: "Topografik xarita (OpenTopoMap)", url: "https://{a-c}.tile.opentopomap.org/{z}/{x}/{y}.png", max: 17, attr: "© OpenStreetMap, SRTM | © OpenTopoMap (CC-BY-SA)" },
+    { id: "g_ter", title: "Relyef", url: "https://mt{0-3}.google.com/vt/lyrs=p&x={x}&y={y}&z={z}", max: 20, attr: "© Google" },
+    { id: "osm",   title: "OpenStreetMap", url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", max: 19, attr: "© OpenStreetMap" }
   ],
+  // Olib tashlangan fonlar → eng yaqin mavjud fon (eski saqlangan tanlov buzilmasin)
+  basemapAlias: { g_hyb: "g_sat", esri: "g_sat", g_map: "osm", hill: "g_ter", none: "off" },
   defaultBasemap: "g_sat",
 
   // Ma'lumot qatlamlari guruhlari. accept — qabul qilinadigan fayl turlari.
