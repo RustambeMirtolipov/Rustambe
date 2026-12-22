@@ -87,6 +87,7 @@ body.panel-closed #panel{margin-left:calc(-1 * var(--panel-w))}
 .g-icon{width:24px;height:24px;border-radius:6px;font-size:11px!important;display:grid;place-items:center;flex:none;color:#fff;font:700 12px "Red Hat Display",system-ui,sans-serif}
 .g-title{flex:1;font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .g-count{color:var(--muted);font-size:12px}
+.g-vis{width:15px;height:15px;accent-color:var(--accent);margin:0 2px;flex:none;cursor:pointer}
 .g-body{padding:0 6px 6px 10px}
 .g-up{width:30px;height:30px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:7px;display:grid;place-items:center;cursor:pointer;flex:none}
 .g-up:hover{border-color:var(--accent);color:var(--accent)}
