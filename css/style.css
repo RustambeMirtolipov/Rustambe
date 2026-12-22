@@ -522,3 +522,4 @@ body:not(.can-draw) .rp-free .rp-link,body:not(.can-draw) .rp-x{display:none}
 #dlg{z-index:70}
 
 .dlg-chk{margin:4px 0 2px;font-size:13px;color:var(--muted)}
+#rasHint{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);background:rgba(20,30,60,.82);color:#fff;font-size:12px;padding:4px 10px;border-radius:8px;pointer-events:none;z-index:5;white-space:nowrap}
