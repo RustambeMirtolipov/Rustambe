@@ -19,16 +19,22 @@
 
   /* ---------- Fon xaritalar ---------- */
   // Tanlangan fon eslab qolinadi: id yoki "off" (fon o'chirilgan)
-  let baseSaved = null; try { baseSaved = JSON.parse(localStorage.getItem("gp_base")); } catch {}
-  if (baseSaved !== "off" && !C.basemaps.some(b => b.id === baseSaved)) baseSaved = C.defaultBasemap;
-  let baseLast = baseSaved === "off" ? (JSON.parse(localStorage.getItem("gp_baseLast") || "null") || C.defaultBasemap) : baseSaved;
+  const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const alias = id => (C.basemapAlias || {})[id] ?? id;
+  const okBase = id => C.basemaps.some(b => b.id === id);
+  let baseSaved = alias(lsGet("gp_base"));
+  // Eski "Sputnik + yozuvlar" tanlovi → Sputnik, yozuvlar yoqilgan
+  let baseLabels = lsGet("gp_baseLabels") ?? (lsGet("gp_base") === "g_hyb");
+  if (baseSaved !== "off" && !okBase(baseSaved)) baseSaved = C.defaultBasemap;
+  let baseLast = alias(lsGet("gp_baseLast"));
+  if (!okBase(baseLast)) baseLast = baseSaved === "off" ? C.defaultBasemap : baseSaved;
   const baseItems = C.basemaps.map(b => {
     const layer = new ol.layer.Tile({
       visible: b.id === baseSaved, zIndex: 0, preload: 2,
-      source: b.url ? new ol.source.XYZ({ url: b.url, maxZoom: b.max, attributions: b.attr, crossOrigin: null }) : null
+      source: b.url ? new ol.source.XYZ({ url: b.labelsUrl && baseLabels ? b.labelsUrl : b.url, maxZoom: b.max, attributions: b.attr, crossOrigin: null }) : null
     });
     map.addLayer(layer);
-    return { id: b.id, title: b.title, sub: b.group, layer };
+    return { id: b.id, title: b.title, sub: b.group, layer, labelsUrl: b.labelsUrl, url: b.url };
   });
 
   /* ---------- Ma'muriy chegaralar ---------- */
@@ -193,7 +199,7 @@
       ? `<button data-act="share" class="${isPub ? "on" : ""}" title="${isPub ? "Umumiy (hamma ruxsatli foydalanuvchi ko'radi)" : "Umumiyga chiqarish — ruxsatli foydalanuvchilar ko'radi"}" aria-label="Umumiyga chiqarish">${icon.cloud}</button>` : "";
     const cloud = onSrv ? `<i class="cloud-mark${priv ? " priv" : ""}" title="${priv ? "Shaxsiy: serverda, faqat sizning qurilmalaringizda" : "Umumiy qatlam (serverda)" + (it.rec.author ? " · " + esc(it.rec.author) : "")}">${priv ? "⟳" : "☁"}</i>` : "";
     const kids = it.children ? `<button data-act="kids" title="Ichki qatlamlar" aria-label="Ichki qatlamlarni yoyish" aria-expanded="${!collapsed.has(kidKey)}" class="${collapsed.has(kidKey) ? "" : "on"}">${icon.caret}</button>` : "";
-    const tools = sec.radio ? "" : `<div class="i-tools">${kids}${share}
+    const tools = sec.radio ? (it.labelsUrl ? `<label class="lbl-tg" title="Sputnik ustida yozuvlar (joy nomlari, yo'llar)"><input type="checkbox" data-act="labels" ${baseLabels ? "checked" : ""}> Yozuvlar</label>` : "") : `<div class="i-tools">${kids}${share}
         ${(it.rec?.kind === "vector" || it.wfs || /^adm[123]$/.test(it.adm || "") || (child && it.layer instanceof ol.layer.Vector)) ? `<button data-act="table" title="Atribut jadvali" aria-label="Atribut jadvali">${icon.table}</button>` : ""}
         ${it.extent ? `<button data-act="zoom" title="Qatlamga yaqinlashish" aria-label="Yaqinlashish">${icon.zoom}</button>` : ""}
         ${!child ? `<button data-act="opts" title="Shaffoflik va ma'lumot" aria-label="Sozlamalar" class="${opened.has(it.id) ? "on" : ""}">${icon.gear}</button>` : ""}
@@ -222,7 +228,7 @@
       let body = "";
       if (sec.radio) {
         const subs = [...new Set(sec.items.map(i => i.sub))];
-        body = subs.map(s => {
+        body = subs.length === 1 && subs[0] == null ? (sec.items.some(i => i.layer.getVisible()) ? "" : `<p class="hint base-off">Fon xarita o'chirilgan. Yoqish uchun sarlavhadagi tugmani yoki xaritani tanlang.</p>`) + sec.items.map(i => itemRow(sec, i)).join("") : subs.map(s => {
           const k = `sub:${sec.id}:${s}`, on = sec.items.find(i => i.sub === s && i.layer.getVisible());
           return `<div class="subgroup ${collapsed.has(k) ? "collapsed" : ""}">
             <div class="sg-head" data-act="sub" data-key="${esc(k)}" role="button" tabindex="0" aria-expanded="${!collapsed.has(k)}">${icon.caret}<span>${esc(s)}</span>
@@ -278,7 +284,7 @@
   }
   // Faol fon radiosini qayta bosish — fonni o'chiradi
   let radioWasOn = false;
-  tree.addEventListener("pointerdown", e => { const r = e.target.closest(".item")?.querySelector('input[type=radio]'); radioWasOn = !!(r && r.checked && (e.target === r || e.target.closest("label"))); });
+  tree.addEventListener("pointerdown", e => { const r = e.target.closest(".item")?.querySelector('input[type=radio]'); radioWasOn = !!(r && r.checked && (e.target === r || e.target.closest("label")?.htmlFor === r.id)); });
   tree.addEventListener("click", e => {
     const r = e.target.matches?.('input[type=radio][data-act="vis"]') ? e.target : null;
     if (r && radioWasOn) { radioWasOn = false; r.checked = false; return setBase(null); }
@@ -352,6 +358,13 @@
     if (!row) return;
     const { sec, it } = findItem(row.dataset.sec, +row.dataset.id || row.dataset.id);
     if (t.dataset.act === "adash") return setAdm(it, { dash: t.checked });
+    if (t.dataset.act === "labels") {
+      baseLabels = t.checked;
+      try { localStorage.setItem("gp_baseLabels", JSON.stringify(baseLabels)); } catch {}
+      it.layer.getSource().setUrl(baseLabels ? it.labelsUrl : it.url);
+      if (!it.layer.getVisible()) setBase(it.id);
+      return;
+    }
     if (t.dataset.act === "vis") {
       if (sec.radio) { setBase(it.id); }
       else {
