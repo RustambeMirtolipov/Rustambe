@@ -513,3 +513,10 @@ body:not(.can-draw) .pl-del,body:not(.can-draw) .pl-col{display:none}
 .rp-fh{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:2px}
 .rp-hint{font-size:11.5px}
 body:not(.can-draw) .rp-free .rp-link,body:not(.can-draw) .rp-x{display:none}
+.utab .u-act{font:600 12px "Red Hat Text",system-ui,sans-serif;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:7px;padding:4px 8px;margin:2px;cursor:pointer;white-space:nowrap}
+.utab .u-act:hover{border-color:var(--accent);color:var(--accent)}
+.utab .u-act.danger{color:#e5484d;border-color:#e5484d55}
+.utab .u-act.danger:hover{background:#e5484d;color:#fff}
+.utab .u-act:disabled{opacity:.4;cursor:default}
+.users-box{width:min(760px,100%)}
+#dlg{z-index:70}
