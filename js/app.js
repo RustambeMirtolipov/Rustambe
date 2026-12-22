@@ -18,9 +18,13 @@
   });
 
   /* ---------- Fon xaritalar ---------- */
+  // Tanlangan fon eslab qolinadi: id yoki "off" (fon o'chirilgan)
+  let baseSaved = null; try { baseSaved = JSON.parse(localStorage.getItem("gp_base")); } catch {}
+  if (baseSaved !== "off" && !C.basemaps.some(b => b.id === baseSaved)) baseSaved = C.defaultBasemap;
+  let baseLast = baseSaved === "off" ? (JSON.parse(localStorage.getItem("gp_baseLast") || "null") || C.defaultBasemap) : baseSaved;
   const baseItems = C.basemaps.map(b => {
     const layer = new ol.layer.Tile({
-      visible: b.id === C.defaultBasemap, zIndex: 0, preload: 2,
+      visible: b.id === baseSaved, zIndex: 0, preload: 2,
       source: b.url ? new ol.source.XYZ({ url: b.url, maxZoom: b.max, attributions: b.attr, crossOrigin: null }) : null
     });
     map.addLayer(layer);
@@ -230,10 +234,12 @@
       }
       const empty = sec.upload && !sec.items.length ? `<p class="hint">${sec.hint ? esc(sec.hint) : sec.id === "imp" ? "DXF, KML/KMZ, GPX, GeoJSON, SHP, TXT/CSV/Excel (No, X, Y, H) faylini + bilan yuklang yoki xaritaga sudrab tashlang. Tizim va zona avtomatik aniqlanadi." : sec.split ? "UZKAD .shp yoki .zip yuklang (+). Maydon bo'yicha ichki qatlamlarga ajratiladi." : "Fayl yuklanmagan. Yuklash uchun + ni bosing."}</p>` : "";
       const n = sec.radio ? "" : sec.items.length || "";
+      const anyOn = sec.items.some(i => i.layer.getVisible());
+      const gvis = sec.items.length ? `<input type="checkbox" class="g-vis" data-act="gvis" data-sec="${sec.id}" ${anyOn ? "checked" : ""} title="${sec.radio ? (anyOn ? "Fon xaritani o'chirish" : "Fon xaritani yoqish") : (anyOn ? "Guruhdagi hamma qatlamni o'chirish" : "Guruhdagi hamma qatlamni yoqish")}" aria-label="${esc(sec.title)}: yoqish/o'chirish">` : "";
       return `<div class="group ${collapsed.has(sec.id) ? "collapsed" : ""}" data-sec="${sec.id}">
         <div class="g-head" data-act="toggle" role="button" tabindex="0" aria-expanded="${!collapsed.has(sec.id)}">${icon.caret}
           <span class="g-icon" style="background:${sec.color}">${esc(sec.short)}</span>
-          <span class="g-title">${esc(sec.title)}</span><span class="g-count">${n}</span>
+          <span class="g-title">${esc(sec.title)}</span><span class="g-count">${n}</span>${gvis}
           ${sec.upload ? `<button class="g-up" data-act="upload" data-sec="${sec.id}" title="Fayl yuklash" aria-label="${esc(sec.title)}: fayl yuklash">${icon.plus}</button>` : ""}</div>
         <div class="g-body">${empty}${body}</div></div>`;
     }).join("");
@@ -248,11 +254,39 @@
     return { sec };
   };
 
+  // Fon: tanlash, o'chirish (faol fonni qayta bosish yoki guruh katagi), eslab qolish
+  function setBase(id) {
+    baseItems.forEach(i => i.layer.setVisible(i.id === id));
+    if (id) { baseLast = id; try { localStorage.setItem("gp_baseLast", JSON.stringify(id)); } catch {} }
+    try { localStorage.setItem("gp_base", JSON.stringify(id || "off")); } catch {}
+    render();
+  }
+  const groupMem = {};
+  function setGroupVis(secId, on) {
+    const sec = sections.find(s => s.id === secId); if (!sec) return;
+    if (sec.radio) return setBase(on ? baseLast : null);
+    // O'chirishdan oldin yoqilganlar eslab qolinadi; qayta yoqilganda faqat ular yoqiladi
+    if (!on) groupMem[secId] = sec.items.filter(i => i.layer.getVisible()).map(i => i.id);
+    const mem = on && groupMem[secId]?.length ? new Set(groupMem[secId]) : null;
+    for (const it of sec.items) {
+      if (mem && !mem.has(it.id)) continue;
+      it.layer.setVisible(on);
+      if (it.children) it.children.forEach(c => c.layer.setVisible(on));
+      if (it.rec) { it.rec.vis = on; if (it.children) it.rec.hidden = on ? [] : it.children.map(c => c.key); saveRec(it.rec); }
+    }
+    render();
+  }
+  // Faol fon radiosini qayta bosish — fonni o'chiradi
+  let radioWasOn = false;
+  tree.addEventListener("pointerdown", e => { const r = e.target.closest(".item")?.querySelector('input[type=radio]'); radioWasOn = !!(r && r.checked && (e.target === r || e.target.closest("label"))); });
   tree.addEventListener("click", e => {
+    const r = e.target.matches?.('input[type=radio][data-act="vis"]') ? e.target : null;
+    if (r && radioWasOn) { radioWasOn = false; r.checked = false; return setBase(null); }
     const t = e.target.closest("[data-act]");
     if (!t) return;
     const act = t.dataset.act;
     if (act === "upload") { e.stopPropagation(); const us = sections.find(s => s.id === t.dataset.sec); return us?.onAdd ? us.onAdd() : pickFiles(t.dataset.sec); }
+    if (act === "gvis") { e.stopPropagation(); return setGroupVis(t.dataset.sec, t.checked); }
     if (act === "toggle") return toggleKey(t.closest(".group").dataset.sec);
     if (act === "sub") return toggleKey(t.dataset.key);
     const row = t.closest(".item");
@@ -319,7 +353,7 @@
     const { sec, it } = findItem(row.dataset.sec, +row.dataset.id || row.dataset.id);
     if (t.dataset.act === "adash") return setAdm(it, { dash: t.checked });
     if (t.dataset.act === "vis") {
-      if (sec.radio) { sec.items.forEach(i => i.layer.setVisible(i === it)); render(); }
+      if (sec.radio) { setBase(it.id); }
       else {
         it.layer.setVisible(t.checked);
         const { parent } = findItem(row.dataset.sec, +row.dataset.id || row.dataset.id);
