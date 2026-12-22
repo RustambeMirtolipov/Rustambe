@@ -24,27 +24,36 @@
   const base = n => n.replace(/^.*[\\/]/, "").replace(/\.aux\.xml$/i, "").replace(/\.[^.]+$/, "").toLowerCase();
   const short = n => n.replace(/^.*[\\/]/, "");
 
-  // Fayllar ro'yxatini (zip ichidagilar bilan) yagona ko'rinishga keltirish
-  async function expand(files, notes) {
+  // Arxiv ichidagi nomlar: UTF-8 belgisi bo'lmasa — Windows kirill (cp866), so'ng cp437
+  const decodeName = bytes => {
+    const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(u); } catch {}
+    try { return new TextDecoder("ibm866").decode(u); } catch { return String.fromCharCode(...u); }
+  };
+  // Fayllar ro'yxatini (zip ichidagilar bilan, ichma-ich zip va papkalar ham) yagona ko'rinishga keltirish
+  async function expand(files, notes, depth = 0, prefix = "") {
     const out = [];
+    const all = files.map(f => f.name);
     for (const f of files) {
-      const e = ext(f.name);
+      const e = ext(f.name), nm = short(f.name);
       if (e === "zip") {
-        const zip = await JSZip.loadAsync(f);
-        const entries = Object.values(zip.files).filter(z => !z.dir && !/__MACOSX|\/\._/.test(z.name));
-        for (const z of entries) {
-          if (ext(z.name) === "zip") { notes.push(`${short(z.name)}: zip ichidagi zip ochilmaydi`); continue; }
-          out.push({ name: short(z.name), blob: () => z.async("blob"), text: () => z.async("string"), buf: () => z.async("arraybuffer") });
-        }
-      } else if (NOTE[e] && !(e === "map" && files.some(g => /\.(hdr|dat)$/i.test(g.name)))) {
-        notes.push(`${f.name}: ${NOTE[e]}`);
-      } else if (e === "rar") {
-        notes.push(`${f.name}: .rar hozircha qo'llab-quvvatlanmaydi — .zip ga o'tkazib yuklang`);
-      } else if (e === "x-feat") {
-        notes.push(`${f.name}: .x-feat formati hali ulanmagan — namunasini yuboring`);
-      } else {
-        out.push({ name: f.name, blob: async () => f, text: () => f.text(), buf: () => f.arrayBuffer() });
+        if (depth > 3) { notes.push(`${nm}: arxiv juda chuqur joylashgan`); continue; }
+        let zip;
+        try { zip = await JSZip.loadAsync(f.file ? await f.file() : f, { decodeFileName: decodeName }); }
+        catch (err) { console.error(err); notes.push(`${nm}: arxiv ochilmadi — fayl buzilgan, parolli yoki .zip emas`); continue; }
+        const entries = Object.values(zip.files).filter(z => !z.dir && !/(^|\/)__MACOSX\/|(^|\/)\._|(^|\/)(Thumbs\.db|desktop\.ini|\.DS_Store)$/i.test(z.name));
+        if (!entries.length) { notes.push(`${nm}: arxiv bo'sh`); continue; }
+        const inner = entries.map(z => ({ name: z.name, file: () => z.async("blob"), zipEntry: z }));
+        out.push(...await expand(inner, notes, depth + 1, prefix + base(nm) + "/"));
+        continue;
       }
+      if (NOTE[e] && !(e === "map" && all.some(g => /\.(hdr|dat)$/i.test(g)))) { notes.push(`${nm}: ${NOTE[e]}`); continue; }
+      if (e === "rar") { notes.push(`${nm}: .rar hozircha qo'llab-quvvatlanmaydi — .zip ga o'tkazib yuklang`); continue; }
+      if (e === "x-feat") { notes.push(`${nm}: .x-feat formati hali ulanmagan — namunasini yuboring`); continue; }
+      // papka yo'li saqlanadi: turli papkadagi bir xil nomli fayllar aralashib ketmasin
+      const dir = prefix + f.name.replace(/[^\\/]*$/, "");
+      if (f.zipEntry) { const z = f.zipEntry; out.push({ name: nm, dir, blob: () => z.async("blob"), text: () => z.async("string"), buf: () => z.async("arraybuffer") }); }
+      else out.push({ name: nm, dir, blob: async () => f, text: () => f.text(), buf: () => f.arrayBuffer() });
     }
     return out;
   }
@@ -53,12 +62,16 @@
   function bundle(list) {
     const m = new Map();
     for (const f of list) {
-      const b = base(f.name);
-      if (!m.has(b)) m.set(b, { name: b, parts: {} });
+      const b = base(f.name), k = (f.dir || "") + b;
+      if (!m.has(k)) m.set(k, { name: b, parts: {} });
       const key = /\.aux\.xml$/i.test(f.name) ? "aux" : ext(f.name);
-      m.get(b).parts[key] = f;
+      m.get(k).parts[key] = f;
     }
-    return [...m.values()];
+    // turli papkadagi bir xil nomlar: nomiga papka qo'shiladi (A/plan, B/plan)
+    const vals = [...m.entries()], cnt = {};
+    vals.forEach(([, v]) => { cnt[v.name] = (cnt[v.name] || 0) + 1; });
+    vals.forEach(([k, v]) => { if (cnt[v.name] > 1) { const d = k.slice(0, -v.name.length).replace(/\/$/, "").split("/").pop(); if (d) v.name = `${d}/${v.name}`; } });
+    return vals.map(([, v]) => v);
   }
 
   function parseWorld(txt) {
