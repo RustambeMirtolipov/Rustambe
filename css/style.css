@@ -520,3 +520,5 @@ body:not(.can-draw) .rp-free .rp-link,body:not(.can-draw) .rp-x{display:none}
 .utab .u-act:disabled{opacity:.4;cursor:default}
 .users-box{width:min(760px,100%)}
 #dlg{z-index:70}
+
+.dlg-chk{margin:4px 0 2px;font-size:13px;color:var(--muted)}

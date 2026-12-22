@@ -432,7 +432,8 @@
   $("toast").addEventListener("click", e => { if (e.target.closest(".t-x,.t-ok")) { clearTimeout(toastT); $("toast").className = ""; } });
 
   // Umumiy so'rov oynasi: OK / Yopish tugmalari, Esc — yopish, Enter — OK
-  function dialog({ title, text, input, value = "", ok = "OK", cancel = "Yopish", danger, type = "text" }) {
+  // check berilsa — javob { ok, all } ko'rinishida ("hammasiga" katagi bilan)
+  function dialog({ title, text, input, value = "", ok = "OK", cancel = "Yopish", danger, type = "text", check }) {
     return new Promise(done => {
       const d = $("dlg");
       $("dlgTitle").textContent = title || "";
@@ -441,9 +442,10 @@
       inp.hidden = !input; inp.type = type; inp.value = value;
       $("dlgOk").textContent = ok; $("dlgCancel").textContent = cancel;
       $("dlgOk").classList.toggle("danger", !!danger);
+      $("dlgChkL").hidden = !check; $("dlgChk").checked = false; $("dlgChkT").textContent = check || "";
       d.hidden = false;
       (input ? inp : $("dlgOk")).focus(); if (input) inp.select();
-      const close = v => { d.hidden = true; d.onkeydown = $("dlgOk").onclick = $("dlgCancel").onclick = $("dlgX").onclick = d.onclick = null; done(v); };
+      const close = v => { if (check) v = { ok: !!v, all: $("dlgChk").checked }; d.hidden = true; d.onkeydown = $("dlgOk").onclick = $("dlgCancel").onclick = $("dlgX").onclick = d.onclick = null; done(v); };
       $("dlgOk").onclick = () => close(input ? inp.value : true);
       $("dlgCancel").onclick = $("dlgX").onclick = () => close(input ? null : false);
       d.onclick = e => { if (e.target === d) close(input ? null : false); };
@@ -740,11 +742,52 @@
     if (n) toast(`Saqlangan ${n} ta qatlam tiklandi`);
   }).catch(e => console.error(e));
 
+  /* ---------- Bir xil nomli fayl: so'rash (qabul / rad, "hammasiga") ---------- */
+  const baseName = n => String(n || "").toLowerCase().replace(/\.(aux\.xml|[^.\/]+)$/i, "").trim();
+  function loadedNames() {
+    const m = new Map();
+    for (const s of sections) if (s.upload) for (const it of s.items) {
+      const k = baseName(it.rec?.name || it.title);
+      if (k && !m.has(k)) m.set(k, `${s.title}${it.rec?.remote || it.rec?.srv ? ", serverda" : ""}`);
+    }
+    return m;
+  }
+  function dupAsker() {
+    let policy = null; const decided = new Map();
+    return async (name, where) => {
+      const k = baseName(name);
+      if (decided.has(k)) return decided.get(k);
+      let yes;
+      if (policy != null) yes = policy;
+      else {
+        const r = await dialog({ title: "Bir xil nomli fayl", text: `"${name}" nomli qatlam allaqachon yuklangan.\nGuruh: ${where}\nYana yuklansinmi?`, ok: "Qabul qilish", cancel: "Rad etish", check: "Qolgan bir xil nomlilarga ham shu javob" });
+        yes = r.ok; if (r.all) policy = yes;
+      }
+      decided.set(k, yes);
+      return yes;
+    };
+  }
+
   async function handleFiles(files, secId) {
     const sec = sections.find(s => s.id === secId);
+    const askDup = dupAsker(), skipped = [];
+    // O'qishdan oldin: fayl nomi bo'yicha (katta ortofotoplanni bekorga o'qimaslik uchun)
+    let have = loadedNames();
+    const bases = [...new Set(files.map(f => baseName(f.name)))];
+    const drop = new Set();
+    for (const b of bases) if (have.has(b)) { const f = files.find(x => baseName(x.name) === b); if (!(await askDup(f.name.replace(/\.[^.]+$/, ""), have.get(b)))) { drop.add(b); skipped.push(f.name.replace(/\.[^.]+$/, "")); } }
+    files = files.filter(f => !drop.has(baseName(f.name)));
+    if (!files.length) return toast(`Yuklanmadi (rad etildi): ${esc(skipped.join(", "))}`);
     toast(`Fayllar o'qilmoqda: ${files.length} ta…`);
     try {
       const { results, notes } = await Loaders.read(files);
+      // O'qilgandan keyin: arxiv ichidagi va boshqa nomlar bo'yicha ham
+      have = loadedNames();
+      for (let i = results.length - 1; i >= 0; i--) {
+        const k = baseName(results[i].name);
+        if (have.has(k) && !(await askDup(results[i].name, have.get(k)))) { skipped.push(results[i].name); results.splice(i, 1); }
+      }
+      if (skipped.length) notes.push(`Rad etildi (bir xil nom): ${skipped.join(", ")}`);
       if (sec.split === true) {
         results.filter(r => r.kind === "raster").forEach(r => notes.push(`${r.name}: bu guruhga faqat .shp yuklanadi`));
       }
