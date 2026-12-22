@@ -849,10 +849,41 @@
     };
   }
 
+  /* ---------- Shaxsiy ma'lumot maydonlari: yuklashdan oldin so'rash ---------- */
+  // Nomi bo'yicha (F.I.Sh., pasport, JShShIR, manzil, telefon, kadastr raqami) va qiymati bo'yicha (14 xonali JShShIR, AA1234567 pasport)
+  const SENS = [
+    [/(^|_)(fio|fish|f_i_sh|fullname|full_name|owner|egasi|ega|familiya|famil|ism|ismi|otasining|sharif|surname|lastname|firstname|patronym|vladelec|fam|imya|otch)(_|$)|ф\.?и\.?о|фамил|имя|отчест|владел|egasining|mulkdor|xo.?jalik_rahbari/i, "F.I.Sh./egasi"],
+    [/pasport|passport|паспорт|(^|_)pass(_|$)|seriya|серия/i, "pasport"],
+    [/jshshir|pinfl|пинфл|жшшир|(^|_)inn(_|$)|(^|_)stir(_|$)|инн/i, "JShShIR/STIR"],
+    [/manzil|address|adres|адрес|yashash|прожив|kucha|улица|uy_raqami|(^|_)dom(_|$)|kvartira|квартир/i, "manzil"],
+    [/telefon|phone|tel_|(^|_)tel(_|$)|телефон|mobil/i, "telefon"],
+    [/tug.?ilgan|birth|рожд/i, "tug'ilgan sana"],
+    [/cadastr|kadastr|кадастр|cad_num|kad_raq/i, "kadastr raqami"],
+  ];
+  function sensFields(gj) {
+    const fs = gj?.features || []; if (!fs.length) return [];
+    const keys = new Set(); fs.slice(0, 200).forEach(f => Object.keys(f.properties || {}).forEach(k => keys.add(k)));
+    const out = [];
+    for (const k of keys) {
+      if (/^(objectid|fid|id|shape_.*|__.*)$/i.test(k)) continue;
+      let why = SENS.find(([re]) => re.test(k))?.[1];
+      if (!why) {
+        const vals = fs.slice(0, 300).map(f => f.properties?.[k]).filter(v => v != null && v !== "").map(v => String(v).trim());
+        if (vals.length >= 3) {
+          const pin = vals.filter(v => /^[3-6]\d{13}$/.test(v)).length, pas = vals.filter(v => /^[A-ZА-Я]{2}\s?\d{7}$/i.test(v)).length;
+          if (pin / vals.length > 0.5) why = "JShShIR (qiymatidan)"; else if (pas / vals.length > 0.5) why = "pasport (qiymatidan)";
+        }
+      }
+      if (why) out.push({ k, why });
+    }
+    return out;
+  }
+
   // auto: fayl xaritaga (guruhsiz) tashlangan — rastr Ortofotoplanga, vektor Importga (zip ichidagilar ham)
   async function handleFiles(files, secId, auto) {
     const sec = sections.find(s => s.id === secId);
     const askDup = dupAsker(), skipped = [];
+    let sensAll = null; // "hammasiga" belgilansa — keyingi qatlamlar uchun shu javob
     // O'qishdan oldin: fayl nomi bo'yicha (katta ortofotoplanni bekorga o'qimaslik uchun)
     let have = loadedNames();
     const bases = [...new Set(files.map(f => baseName(f.name)))];
@@ -868,6 +899,22 @@
       const k = baseName(r.name), have = loadedNames();
       if (have.has(k) && !(await askDup(r.name, have.get(k)))) { skipped.push(r.name); return; }
       if (sec.split === true && r.kind === "raster") { notes.push(`${r.name}: bu guruhga faqat .shp yuklanadi`); return; }
+      if (r.kind === "vector") {
+        const sf = sensFields(r.geojson);
+        if (sf.length) {
+          let hide = sensAll;
+          if (hide == null) {
+            const a = await dialog({ title: "Shaxsiy ma'lumot maydonlari", text: `"${r.name}" qatlamida quyidagi maydonlar bor:\n${sf.map(x => `• ${x.k} — ${x.why}`).join("\n")}\n\nUlar yashirilsinmi? "Ha" — bu maydonlar umuman yuklanmaydi (serverga ham chiqmaydi), qolgan ma'lumotlar yuklanadi.`, ok: "Ha, yashirilsin", cancel: "Yo'q, hammasi yuklansin", check: "Qolgan qatlamlarga ham shu javob" });
+            hide = a.ok; if (a.all) sensAll = hide;
+          }
+          if (hide) {
+            const ks = sf.map(x => x.k);
+            for (const f of r.geojson.features) if (f.properties) for (const k of ks) delete f.properties[k];
+            if (r.splitBy && ks.includes(r.splitBy)) r.splitBy = null;
+            notes.push(`${r.name}: yashirildi — ${ks.join(", ")}`);
+          }
+        }
+      }
       const tsec = auto ? sections.find(s => s.id === (r.kind === "raster" ? "orto" : "imp")) || sec : sec;
       const a = await addResult(r, tsec); if (a) ok.push(a);
     };
