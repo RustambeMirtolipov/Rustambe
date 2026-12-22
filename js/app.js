@@ -768,7 +768,8 @@
     };
   }
 
-  async function handleFiles(files, secId) {
+  // auto: fayl xaritaga (guruhsiz) tashlangan — rastr Ortofotoplanga, vektor Importga (zip ichidagilar ham)
+  async function handleFiles(files, secId, auto) {
     const sec = sections.find(s => s.id === secId);
     const askDup = dupAsker(), skipped = [];
     // O'qishdan oldin: fayl nomi bo'yicha (katta ortofotoplanni bekorga o'qimaslik uchun)
@@ -794,7 +795,8 @@
       const ok = [];
       for (const r of results) {
         if (sec.split === true && r.kind === "raster") continue;
-        try { const a = await addResult(r, sec); if (a) ok.push(a); }
+        const tsec = auto ? sections.find(s => s.id === (r.kind === "raster" ? "orto" : "imp")) || sec : sec;
+        try { const a = await addResult(r, tsec); if (a) ok.push(a); }
         catch (e) { console.error(e); notes.push(`${r.name}: ${e.message}`); }
       }
       const lines = ok.map(a => `<b>${esc(a.name)}</b> qo'shildi${a.warn.length ? " — " + esc(a.warn.join("; ")) : ""}`).concat(notes.map(esc));
@@ -821,7 +823,8 @@
     if (!secId) {
       const hasRaster = files.some(f => /\.(tiff?|jpe?g|png)$/i.test(f.name));
       secId = hasRaster ? "orto" : "imp";
-      toast(`Fayl "${sections.find(s => s.id === secId).title}" guruhiga yuklanmoqda. Boshqa guruh uchun faylni paneldagi guruh ustiga tashlang.`);
+      toast(`Fayllar o'qilmoqda: rastrlar "Ortofotoplan", vektorlar "Import" guruhiga tushadi. Boshqa guruh uchun faylni paneldagi guruh ustiga tashlang.`);
+      return handleFiles(files, secId, true);
     }
     handleFiles(files, secId);
   });
