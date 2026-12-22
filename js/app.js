@@ -673,6 +673,93 @@
     return { name: r.name, warn: w, item };
   }
 
+  /* ---------- Rastrlar: xotirani tejash ---------- */
+  // Bir vaqtda faqat RAS_MAX ta rastr ochiq turadi; boshqalari ekranda ramka (footprint) bo'lib ko'rinadi.
+  // Ma'lumot (brauzer xotirasi yoki server) o'zgarmaydi — faqat ochish/yopish.
+  const RAS_MAX = { cog: 8, img: 12 }, RAS_MINPX = 40;
+  const lazyR = new Set();
+  const fpSrc = new ol.source.Vector();
+  const fpLayer = new ol.layer.Vector({ source: fpSrc, zIndex: 11, style: f => new ol.style.Style({
+    stroke: new ol.style.Stroke({ color: f.get("c") || "#e91e63", width: 1.5, lineDash: [6, 4] }),
+    fill: new ol.style.Fill({ color: "rgba(233,30,99,0.04)" }) }) });
+  fpLayer.set("noHit", true);
+  map.addLayer(fpLayer);
+  let rasErr = new Set();
+  function rasUnload(it) {
+    const L = it.lazy, r = L?.real; L && (L.want = false);
+    if (!r) return;
+    it.layer.getLayers().clear();
+    try { r.getSource()?.dispose?.(); } catch {}
+    r.dispose(); L.real = null;
+    it.urls.forEach(u => URL.revokeObjectURL(u)); it.urls = [];
+    if (it.rec?.remote) delete it.rec.blob; // serverdan vaqtincha olingan nusxa xotiradan chiqariladi
+  }
+  async function rasLoad(it) {
+    const L = it.lazy; L.want = true;
+    if (L.real || L.busy) return;
+    L.busy = true;
+    try {
+      const rec = it.rec, code = L.code;
+      let real;
+      if (rec.cog) {
+        const src = rec.blob ? { blob: rec.blob } : { url: await rec.getUrl() };
+        const source = new ol.source.GeoTIFF({ sources: [src], projection: code, convertToRGB: "auto", interpolate: true });
+        real = new ol.layer.WebGLTile({ zIndex: 10, source });
+        source.on("change", async () => {
+          if (source.getState() !== "error") return;
+          // URL bo'yicha qism-qism o'qib bo'lmasa — bir marta to'liq olib ko'riladi
+          if (!rec.blob && rec.getBlob && !L.fell) { L.fell = true; try { rec.blob = await rec.getBlob(); rasUnload(it); L.want = true; rasUpdate(); return; } catch (e) { console.error(e); } }
+          if (!rasErr.has(it)) { rasErr.add(it); toast(`<b>${esc(rec.name)}</b>: GeoTIFF ochilmadi — ${esc(source.getError()?.message || "noma'lum xato")}`, true); }
+        });
+      } else {
+        let url;
+        if (rec.blob) { url = URL.createObjectURL(rec.blob); it.urls.push(url); } else url = await rec.getUrl();
+        real = new ol.layer.Image({ zIndex: 10, source: new ol.source.ImageStatic({ url, imageExtent: rec.extent, projection: code, interpolate: true, crossOrigin: rec.blob ? undefined : "anonymous" }) });
+      }
+      real.set("title", rec.name);
+      L.real = real; it.layer.getLayers().push(real);
+      if (!L.want) rasUnload(it);
+    } catch (e) {
+      console.error(e);
+      if (!rasErr.has(it)) { rasErr.add(it); toast(`<b>${esc(it.title)}</b>: rastr ochilmadi — ${esc(e.message || e)}`, true); }
+    } finally { L.busy = false; }
+  }
+  let rasT = null;
+  const rasUpdate = () => { clearTimeout(rasT); rasT = setTimeout(rasRun, 120); };
+  function rasRun() {
+    const size = map.getSize(); if (!size) return;
+    const view = map.getView(), res = view.getResolution(), vext = view.calculateExtent(size);
+    const live = new Set(sections.flatMap(s => s.items));
+    const cand = { cog: [], img: [] };
+    fpSrc.clear();
+    const fps = [];
+    for (const it of [...lazyR]) {
+      if (!live.has(it) || !map.getLayers().getArray().includes(it.layer)) { rasUnload(it); lazyR.delete(it); continue; }
+      if (!it.layer.getVisible() || !ol.extent.intersects(it.extent, vext)) { it.lazy.want = false; continue; }
+      const w = ol.extent.getWidth(it.extent) / res, h = ol.extent.getHeight(it.extent) / res;
+      const ix = ol.extent.getIntersection(it.extent, vext);
+      const score = Math.min(w, h) >= RAS_MINPX ? (ol.extent.getWidth(ix) / res) * (ol.extent.getHeight(ix) / res) : 0;
+      (it.rec.cog ? cand.cog : cand.img).push({ it, score });
+    }
+    const act = new Set();
+    for (const k of ["cog", "img"]) cand[k].filter(c => c.score > 0).sort((a, b) => b.score - a.score).slice(0, RAS_MAX[k]).forEach(c => act.add(c.it));
+    for (const it of lazyR) {
+      if (act.has(it)) rasLoad(it);
+      else {
+        rasUnload(it);
+        if (it.layer.getVisible() && ol.extent.intersects(it.extent, vext)) {
+          const f = new ol.Feature(ol.geom.Polygon.fromExtent(it.extent)); f.set("c", it.color); fps.push(f);
+        }
+      }
+    }
+    if (fps.length) fpSrc.addFeatures(fps);
+    const hidden = fps.length;
+    const el = $("rasHint");
+    if (el) { el.hidden = !hidden; el.textContent = `${hidden} ta rastr ramka bilan ko'rsatilgan — ko'rish uchun yaqinlashtiring`; }
+  }
+  map.on("moveend", rasUpdate);
+  map.getLayers().on("remove", rasUpdate);
+
   // Saqlangan yozuvdan xarita qatlamini yasash
   function buildItem(rec, sec) {
     let item;
@@ -702,26 +789,14 @@
     } else {
       let code = rec.code;
       if (!proj4.defs(code)) code = CRS.register(rec.crsText).code;
-      if (rec.cog) {
-        // To'liq aniqlikdagi GeoTIFF/COG: WebGL plitkalar, faqat ko'rinayotgan qism o'qiladi
-        const source = new ol.source.GeoTIFF({ sources: [{ blob: rec.blob }], projection: code, convertToRGB: "auto", interpolate: true });
-        const layer = new ol.layer.WebGLTile({ zIndex: 10, source });
-        layer.set("title", rec.name);
-        source.on("change", () => { if (source.getState() === "error") toast(`<b>${esc(rec.name)}</b>: GeoTIFF ochilmadi — ${esc(source.getError()?.message || "noma'lum xato")}`, true); });
-        const mb = rec.blob.size / 1048576;
-        item = { id: ++uid, title: rec.name, layer, color: rec.color, extent: ol.proj.transformExtent(rec.extent, code, "EPSG:3857"), urls: [],
-          meta: `${rec.title} · ${(rec.size || []).join("×")} px · ${mb >= 1 ? mb.toFixed(0) + " MB" : "<1 MB"} · to'liq aniqlik${rec.levels > 1 ? ", " + rec.levels + " daraja" : ""}` };
-        item.rec = rec;
-        if (rec.canRe) item.re = { code: rec.code, title: rec.title };
-        item.layer.setVisible(rec.vis !== false);
-        item.layer.setOpacity(rec.op ?? 1);
-        map.addLayer(item.layer);
-        return item;
-      }
-      const url = URL.createObjectURL(rec.blob);
-      const layer = new ol.layer.Image({ zIndex: 10, source: new ol.source.ImageStatic({ url, imageExtent: rec.extent, projection: code, interpolate: true }) });
+      // Rastr "dangasa": sahifa ochilganda hech narsa o'qilmaydi — faqat yoqilgan, ekranda ko'rinadigan
+      // va yetarlicha katta bo'lgan bir nechtasi ochiladi (qolganlari ramka bilan ko'rsatiladi)
+      const layer = new ol.layer.Group({ zIndex: 10 });
       layer.set("title", rec.name);
-      item = { id: ++uid, title: rec.name, layer, color: rec.color, extent: ol.proj.transformExtent(rec.extent, code, "EPSG:3857"), urls: [url], meta: `${rec.title} · ${(rec.size || []).join("×")} px` };
+      const mb = (rec.blob?.size || rec.bytes || 0) / 1048576;
+      item = { id: ++uid, title: rec.name, layer, color: rec.color, extent: ol.proj.transformExtent(rec.extent, code, "EPSG:3857"), urls: [], lazy: { code, real: null, busy: false },
+        meta: `${rec.title} · ${(rec.size || []).join("×")} px${mb ? ` · ${mb >= 1 ? mb.toFixed(0) + " MB" : "<1 MB"}` : ""}${rec.cog ? ` · to'liq aniqlik${rec.levels > 1 ? ", " + rec.levels + " daraja" : ""}` : ""}` };
+      lazyR.add(item); rasUpdate();
     }
     item.rec = rec;
     if (rec.canRe) item.re = { code: rec.code, title: rec.title };
@@ -730,6 +805,9 @@
     map.addLayer(item.layer);
     return item;
   }
+
+  // Qatlam yoqilganda/o'chirilganda ham rastrlar qayta hisoblanadi
+  { const r0 = render; render = (...a) => { const v = r0(...a); rasUpdate(); return v; }; }
 
   // Sahifa ochilganda saqlangan qatlamlarni tiklash
   DB.all().then(recs => {
@@ -835,7 +913,7 @@
     if (window.geoportal?.busy) return; // chizish/tahrirlash paytida ma'lumot oynasi ochilmaydi
     // Avval yuklangan qatlamlar, keyin ma'muriy chegaralar
     let hit = null;
-    map.forEachFeatureAtPixel(e.pixel, (f, l) => { hit = { f, l }; return true; }, { hitTolerance: 4, layerFilter: l => !ADMIN.includes(l) && l !== mark });
+    map.forEachFeatureAtPixel(e.pixel, (f, l) => { hit = { f, l }; return true; }, { hitTolerance: 4, layerFilter: l => !ADMIN.includes(l) && l !== mark && !l.get("noHit") });
     if (!hit) {
       // Chegaralardan eng maydasi (MFY → tuman → viloyat → respublika)
       const all = [];
@@ -1224,5 +1302,5 @@
     });
   });
 
-  window.geoportal = { autoZone, lat, map, sections, toast, dialog, esc, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
+  window.geoportal = { rasUpdate, autoZone, lat, map, sections, toast, dialog, esc, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
 }

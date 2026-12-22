@@ -220,6 +220,15 @@
     G.render();
   }
 
+  const urlCache = new Map();
+  async function signedUrl(file) {
+    const c = urlCache.get(file);
+    if (c && c.exp > Date.now()) return c.url;
+    const { data, error } = await sb.storage.from("rasters").createSignedUrl(file, 6 * 3600);
+    if (error) throw error;
+    urlCache.set(file, { url: data.signedUrl, exp: Date.now() + 5 * 3600e3 });
+    return data.signedUrl;
+  }
   async function loadRemote(force) {
     // Hamma (mehmon ham) umumiy qatlamlarni ko'radi — qaysilari ekanini server (RLS) hal qiladi
     if (!sb || (remoteLoaded && !force)) return;
@@ -238,9 +247,10 @@
       try {
         const rec = { ...row.data, pid: "srv_" + row.id, srv: row.id, remote: true, priv: !!row.private, author: row.author, vis: true, op: 1, canRe: false };
         if (row.kind === "raster") {
-          const { data: b, error: e2 } = await sb.storage.from("rasters").download(row.file);
-          if (e2) throw e2;
-          rec.blob = b;
+          // Rastr sahifa ochilganda yuklab olinmaydi (xotira to'lib qolmasin) — faqat xaritada ko'rinishi kerak bo'lganda
+          rec.file = row.file;
+          rec.getUrl = () => signedUrl(row.file);
+          rec.getBlob = async () => { const { data: b, error: e2 } = await sb.storage.from("rasters").download(row.file); if (e2) throw e2; return b; };
         }
         sec.items.push(G.buildItem(rec, sec)); row.private ? m++ : n++;
       } catch (e) { console.error(row.name, e); }
