@@ -181,7 +181,8 @@
       G.toast(`<b>${esc(rec.name)}</b> ${(rec.blob.size / 1048576).toFixed(0)} MB — 50 MB dan katta, faqat shu qurilmada saqlandi.`, true);
       return false;
     }
-    try { rec.srv = await upload(rec, true); rec.priv = true; return true; }
+    // Tahrirlovchi/admin yuklagani hammaga (mehmonga ham) ko'rinadi
+    try { rec.srv = await upload(rec, false); rec.priv = false; rec.author = name(); return true; }
     catch (e) { console.error(e); if (!noMig(e)) G.toast(`<b>${esc(rec.name)}</b> boshqa qurilmalar uchun serverga yozilmadi: ${esc(e.message || e)}`, true); return false; }
   }
 
@@ -203,16 +204,18 @@
   }
 
   async function loadRemote(force) {
-    if (!canView() || (remoteLoaded && !force)) return;
+    // Hamma (mehmon ham) umumiy qatlamlarni ko'radi — qaysilari ekanini server (RLS) hal qiladi
+    if (!sb || (remoteLoaded && !force)) return;
     remoteLoaded = true;
     let q = await sb.from("layers").select("id,sec,name,kind,data,file,author,created_at,private").order("created_at");
     if (q.error && noMig(q.error)) q = await sb.from("layers").select("id,sec,name,kind,data,file,author,created_at").order("created_at");
     const { data, error } = q;
     if (error) return G.toast("Server qatlamlari yuklanmadi: " + esc(error.message), true);
-    const local = new Set(G.sections.flatMap(s => s.items.map(i => i.rec?.srv).filter(Boolean)));
+    const localIt = new Map(G.sections.flatMap(s => s.items.filter(i => i.rec?.srv && !i.rec.remote).map(i => [i.rec.srv, i])));
     let n = 0, m = 0;
     for (const row of data) {
-      if (local.has(row.id)) continue;
+      const li = localIt.get(row.id);
+      if (li) { if (li.rec.priv !== !!row.private) { li.rec.priv = !!row.private; G.saveRec(li.rec); } continue; }
       const sec = G.sections.find(s => s.id === row.sec && s.upload);
       if (!sec) continue;
       try {
@@ -321,12 +324,30 @@
       profile = data;
     }
     paintBtn();
-    if (!user || !canView()) dropRemote();
+    dropRemote();
     if (role() !== was) G.render();
     if (user && role() === "pending") G.toast("Hisobingiz administrator tasdiqlashini kutmoqda. Ruxsat berilgach, umumiy qatlamlar ko'rinadi.", true);
     if (!user) { synced = wsTime = null; }
-    loadRemote();
+    await loadRemote(true);
     pullDrawings().then(loadOthers);
+    if (canEdit()) syncAllLocal();
+  }
+
+  // Faqat shu brauzerda turgan (serverga hali yozilmagan) qatlamlarni serverga chiqarish
+  let sweeping = false;
+  async function syncAllLocal() {
+    if (sweeping || !migrated) return;
+    sweeping = true;
+    const todo = G.sections.flatMap(s => s.items.filter(i => i.rec && !i.rec.srv && !i.rec.remote && !i.rec.ws));
+    let ok = 0; const big = [];
+    for (const it of todo) {
+      if (it.rec.kind === "raster" && it.rec.blob?.size > MAXF) { big.push(it.rec.name); continue; }
+      if (await autoSync(it.rec)) { ok++; G.saveRec(it.rec); }
+    }
+    sweeping = false;
+    if (ok) G.render();
+    if (ok || big.length) G.toast([ok && `${ok} ta qatlam serverga chiqarildi — endi hamma ko'radi`,
+      big.length && `50 MB dan katta, serverga sig'madi (faqat shu kompyuterda): ${big.map(esc).join(", ")}`].filter(Boolean).join("<br>"), !!big.length);
   }
 
   window.GPAuth = { canEdit, canView, share, remove, autoSync, name, role };
