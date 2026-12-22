@@ -30,6 +30,27 @@
     try { return new TextDecoder("utf-8", { fatal: true }).decode(u); } catch {}
     try { return new TextDecoder("ibm866").decode(u); } catch { return String.fromCharCode(...u); }
   };
+  // RAR: UnRAR (WebAssembly) kerak bo'lganda yuklanadi — lib/unrar
+  let unrarP = null;
+  const loadUnrar = () => unrarP || (unrarP = (async () => {
+    if (!window.Unrar) await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "lib/unrar/unrar.js"; sc.onload = ok; sc.onerror = () => no(new Error("RAR moduli yuklanmadi")); document.head.appendChild(sc); });
+    const r = await fetch("lib/unrar/unrar.wasm"); if (!r.ok) throw new Error("RAR moduli (wasm) yuklanmadi");
+    return r.arrayBuffer();
+  })().catch(e => { unrarP = null; throw e; }));
+  async function rarEntries(f) {
+    const wasmBinary = await loadUnrar();
+    const data = await (f.file ? (await f.file()).arrayBuffer() : f.arrayBuffer());
+    const ex = await window.Unrar.createExtractorFromData({ wasmBinary: wasmBinary.slice(0), data });
+    const { files } = ex.extract();
+    const out = [];
+    for (const it of files) {
+      const h = it.fileHeader;
+      if (h.flags.directory) continue;
+      out.push({ name: h.name.replace(/\\/g, "/"), file: async () => new Blob([it.extraction]) });
+    }
+    return out;
+  }
+
   // Fayllar ro'yxatini (zip ichidagilar bilan, ichma-ich zip va papkalar ham) yagona ko'rinishga keltirish
   async function expand(files, notes, depth = 0, prefix = "") {
     const out = [];
@@ -48,11 +69,26 @@
         continue;
       }
       if (NOTE[e] && !(e === "map" && all.some(g => /\.(hdr|dat)$/i.test(g)))) { notes.push(`${nm}: ${NOTE[e]}`); continue; }
-      if (e === "rar") { notes.push(`${nm}: .rar hozircha qo'llab-quvvatlanmaydi — .zip ga o'tkazib yuklang`); continue; }
+      if (e === "rar") {
+        if (depth > 3) { notes.push(`${nm}: arxiv juda chuqur joylashgan`); continue; }
+        let inner;
+        try { inner = await rarEntries(f); }
+        catch (err) {
+          console.error(err);
+          const m = String(err?.reason || err?.message || err);
+          notes.push(`${nm}: .rar ochilmadi — ${/password|encrypt/i.test(m) ? "arxiv parolli" : /volume|multi/i.test(m) ? "ko'p qismli arxivning hamma qismlarini (.part1, .part2…) bitta qilib yuklang" : /memory|alloc/i.test(m) ? "arxiv brauzer xotirasiga sig'madi, .tif ni to'g'ridan-to'g'ri yuklang" : "fayl buzilgan yoki .rar emas"}`);
+          continue;
+        }
+        inner = inner.filter(z => !/(^|\/)__MACOSX\/|(^|\/)\._|(^|\/)(Thumbs\.db|desktop\.ini|\.DS_Store)$/i.test(z.name));
+        if (!inner.length) { notes.push(`${nm}: arxiv bo'sh`); continue; }
+        out.push(...await expand(inner, notes, depth + 1, prefix + base(nm) + "/"));
+        continue;
+      }
       if (e === "x-feat") { notes.push(`${nm}: .x-feat formati hali ulanmagan — namunasini yuboring`); continue; }
       // papka yo'li saqlanadi: turli papkadagi bir xil nomli fayllar aralashib ketmasin
       const dir = prefix + f.name.replace(/[^\\/]*$/, "");
       if (f.zipEntry) { const z = f.zipEntry; out.push({ name: nm, dir, blob: () => z.async("blob"), text: () => z.async("string"), buf: () => z.async("arraybuffer") }); }
+      else if (f.file) { const g = f.file; out.push({ name: nm, dir, blob: g, text: async () => (await g()).text(), buf: async () => (await g()).arrayBuffer() }); }
       else out.push({ name: nm, dir, blob: async () => f, text: () => f.text(), buf: () => f.arrayBuffer() });
     }
     return out;
