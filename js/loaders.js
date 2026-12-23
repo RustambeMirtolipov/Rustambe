@@ -555,9 +555,9 @@
       const gname = (d.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Geobaza").replace(/\.gdb$/i, "");
       onStep?.(++step, bundles.length + gdbs.size, gname + ".gdb");
       try {
-        const g = await window.GDB.read(fs, gname);
+        // Har qatlam o'qilishi bilan qo'shiladi — hammasi birdaniga xotirada turmaydi
+        const g = await window.GDB.read(fs, gname, r => results.push(r));
         notes.push(...g.notes);
-        for (const r of g.results) await results.push(r);
       } catch (err) { console.error(err); notes.push(`${gname}.gdb: o'qilmadi — ${err.message || err}`); }
     }
     const rscF = list.find(f => ext(f.name) === "rsc");
