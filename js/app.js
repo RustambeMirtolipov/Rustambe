@@ -237,10 +237,11 @@
             <div class="sg-body">${sec.items.filter(i => i.sub === s).map(i => itemRow(sec, i)).join("")}</div></div>`;
         }).join("");
       } else {
-        body = sec.items.map(it => itemRow(sec, it) + (it.children && !collapsed.has("kids:" + it.id) ? `<div class="sub">${it.children.map(c => itemRow(sec, c, true)).join("")}</div>` : "")).join("");
+        const shN = sec.items.filter(i => i.shadow).length;
+        body = (shN ? `<p class="hint">${shN} ta server nusxasi yashirildi — bir xil nomli fayl kompyuterdagi papkadan ko'rsatilmoqda (server nusxasi o'chirilmagan).</p>` : "") + sec.items.filter(i => !i.shadow).map(it => itemRow(sec, it) + (it.children && !collapsed.has("kids:" + it.id) ? `<div class="sub">${it.children.map(c => itemRow(sec, c, true)).join("")}</div>` : "")).join("");
       }
       const empty = sec.upload && !sec.items.length ? `<p class="hint">${sec.hint ? esc(sec.hint) : sec.id === "imp" ? "DXF, KML/KMZ, GPX, GeoJSON, SHP, TXT/CSV/Excel (No, X, Y, H) faylini + bilan yuklang yoki xaritaga sudrab tashlang. Tizim va zona avtomatik aniqlanadi." : sec.split ? "UZKAD .shp yoki .zip yuklang (+). Maydon bo'yicha ichki qatlamlarga ajratiladi." : "Fayl yuklanmagan. Yuklash uchun + ni bosing."}</p>` : "";
-      const n = sec.radio ? "" : sec.items.length || "";
+      const n = sec.radio ? "" : sec.items.filter(i => !i.shadow).length || "";
       const anyOn = sec.items.some(i => i.layer.getVisible());
       const gvis = sec.items.length ? `<input type="checkbox" class="g-vis" data-act="gvis" data-sec="${sec.id}" ${anyOn ? "checked" : ""} title="${sec.radio ? (anyOn ? "Fon xaritani o'chirish" : "Fon xaritani yoqish") : (anyOn ? "Guruhdagi hamma qatlamni o'chirish" : "Guruhdagi hamma qatlamni yoqish")}" aria-label="${esc(sec.title)}: yoqish/o'chirish">` : "";
       return `<div class="group ${collapsed.has(sec.id) ? "collapsed" : ""}" data-sec="${sec.id}">
@@ -697,13 +698,108 @@
     if (!r) return;
     it.layer.getLayers().clear();
     try { r.getSource()?.dispose?.(); } catch {}
+    if (L.pv) { L.pv.seq++; if (L.pv.url) URL.revokeObjectURL(L.pv.url); L.pv = null; }
     r.dispose(); L.real = null;
     it.urls.forEach(u => URL.revokeObjectURL(u)); it.urls = [];
     if (it.rec?.remote) delete it.rec.blob; // serverdan vaqtincha olingan nusxa xotiradan chiqariladi
   }
+  // Xatolar bitta xabarga yig'iladi (169 ta fayl bo'lsa 169 ta oyna chiqmasin)
+  let errQ = [], errT = null;
+  function rasErrNote(it, e) {
+    if (rasErr.has(it)) return; rasErr.add(it);
+    errQ.push(`${it.title}: ${e?.message || e}`);
+    clearTimeout(errT);
+    errT = setTimeout(() => { const q = errQ; errQ = []; toast(`<b>${q.length} ta rastr ochilmadi:</b><br>${q.slice(0, 6).map(esc).join("<br>")}${q.length > 6 ? `<br>… va yana ${q.length - 6} ta` : ""}`, true); }, 400);
+  }
+  /* ---- Piramidasiz GeoTIFF: kichraytirilgan ko'rinish (keshlanadi) + ekrandagi qism to'liq aniqlikda ---- */
+  const PV_PX = 2048, pvCache = new Map(); // key → Blob (webp), oxirgi 60 tasi
+  let pvRun = 0; const pvWait = [];
+  const pvSlot = () => new Promise(ok => { if (pvRun < 2) { pvRun++; ok(); } else pvWait.push(ok); });
+  const pvFree = () => { const n = pvWait.shift(); n ? n() : pvRun--; };
+  const pvKey = rec => (rec.link ? rec.link.dir + "/" + rec.link.path : rec.pid || rec.name) + "|" + (rec.size || []).join("x");
+  async function readRGBA(img, win, w, h) {
+    // Gorizontal bo'laklab o'qiladi — katta faylda ham xotira ko'p ketmaydi
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+    const ctx = cv.getContext("2d");
+    const nd = img.getGDALNoData ? img.getGDALNoData() : null, spp = img.getSamplesPerPixel();
+    const bits = (img.getBitsPerSample && img.getBitsPerSample()) || 8;
+    if (bits !== 8) {
+      const [band] = await img.readRasters({ window: win, width: w, height: h, samples: [0] });
+      let mn = Infinity, mx = -Infinity; for (const v of band) if (v !== nd && isFinite(v)) { if (v < mn) mn = v; if (v > mx) mx = v; }
+      const k = mx > mn ? 255 / (mx - mn) : 0, out = ctx.createImageData(w, h);
+      for (let i = 0; i < band.length; i++) { const v = band[i], g = (v - mn) * k; out.data[i * 4] = out.data[i * 4 + 1] = out.data[i * 4 + 2] = g; out.data[i * 4 + 3] = v === nd || !isFinite(v) ? 0 : 255; }
+      ctx.putImageData(out, 0, 0); return cv;
+    }
+    const srcH = win[3] - win[1], band = Math.max(1, Math.ceil(h * 1024 / srcH)); // ~1024 manba qatori bir bo'lakda
+    for (let y = 0; y < h; y += band) {
+      const hh = Math.min(band, h - y);
+      const y0 = win[1] + Math.floor(y * srcH / h), y1 = Math.max(y0 + 1, win[1] + Math.floor((y + hh) * srcH / h));
+      const rgb = await img.readRGB({ window: [win[0], y0, win[2], Math.min(win[3], y1)], width: w, height: hh, interleave: true, enableAlpha: spp === 4 });
+      const n = w * hh, st = rgb.length / n, out = ctx.createImageData(w, hh);
+      for (let i = 0; i < n; i++) {
+        const r = rgb[i * st], g = rgb[i * st + 1], b = rgb[i * st + 2];
+        out.data[i * 4] = r; out.data[i * 4 + 1] = g; out.data[i * 4 + 2] = b;
+        out.data[i * 4 + 3] = (nd !== null && r === nd && g === nd && b === nd) ? 0 : st === 4 ? rgb[i * st + 3] : 255;
+      }
+      ctx.putImageData(out, 0, y);
+    }
+    return cv;
+  }
+  const cvBlob = cv => new Promise(ok => cv.toBlob(ok, "image/webp", 0.88));
+  async function pvOpen(it, img, code) {
+    const L = it.lazy, rec = it.rec, W = img.getWidth(), H = img.getHeight();
+    const key = pvKey(rec);
+    let blob = pvCache.get(key);
+    if (!blob) {
+      await pvSlot();
+      try {
+        if (!L.want) return null;
+        const s = PV_PX / Math.max(W, H);
+        blob = await cvBlob(await readRGBA(img, [0, 0, W, H], Math.max(1, Math.round(W * s)), Math.max(1, Math.round(H * s))));
+      } finally { pvFree(); }
+      pvCache.set(key, blob); if (pvCache.size > 60) pvCache.delete(pvCache.keys().next().value);
+    } else { pvCache.delete(key); pvCache.set(key, blob); }
+    if (!L.want) return null;
+    const url = URL.createObjectURL(blob); it.urls.push(url);
+    const pv = new ol.layer.Image({ source: new ol.source.ImageStatic({ url, imageExtent: rec.extent, projection: code, interpolate: true }) });
+    const grp = new ol.layer.Group({ zIndex: 10, layers: [pv] });
+    L.pv = { img, W, H, grp, seq: 0, det: null, url: null };
+    setTimeout(() => pvDetail(it), 0);
+    return grp;
+  }
+  // Yaqinlashganda: ekrandagi qism fayldan to'liq (ekran) aniqlikda o'qiladi
+  async function pvDetail(it) {
+    const L = it.lazy, P = L?.pv; if (!P || !L.real) return;
+    const rec = it.rec, code = L.code, e = rec.extent, size = map.getSize(); if (!size) return;
+    const vext = ol.proj.transformExtent(map.getView().calculateExtent(size), "EPSG:3857", code);
+    const ix = ol.extent.getIntersection(vext, e);
+    const seq = ++P.seq;
+    const drop = () => { if (P.det) { P.grp.getLayers().remove(P.det); P.det.getSource()?.dispose?.(); P.det = null; } if (P.url) { URL.revokeObjectURL(P.url); P.url = null; } };
+    const ew = ol.extent.getWidth(e), eh = ol.extent.getHeight(e);
+    const scr = ol.extent.getWidth(vext) / size[0] / (window.devicePixelRatio || 1); // fayl birligi / ekran pikseli
+    if (ol.extent.isEmpty(ix) || scr > ew / PV_PX * 0.8) return drop(); // kichraytirilgan ko'rinish yetarli
+    const px = ew / P.W, py = eh / P.H;
+    let x0 = Math.max(0, Math.floor((ix[0] - e[0]) / px) - 16), x1 = Math.min(P.W, Math.ceil((ix[2] - e[0]) / px) + 16);
+    let y0 = Math.max(0, Math.floor((e[3] - ix[3]) / py) - 16), y1 = Math.min(P.H, Math.ceil((e[3] - ix[1]) / py) + 16);
+    if (x1 <= x0 || y1 <= y0) return drop();
+    const k = Math.min(1, px / scr) , ow = Math.max(1, Math.min(4096, Math.round((x1 - x0) * k))), oh = Math.max(1, Math.min(4096, Math.round((y1 - y0) * k)));
+    await pvSlot();
+    let blob;
+    try { if (seq !== P.seq || !L.real) return; blob = await cvBlob(await readRGBA(P.img, [x0, y0, x1, y1], ow, oh)); }
+    catch (err) { console.error(err); return; }
+    finally { pvFree(); }
+    if (seq !== P.seq || !L.real) return;
+    const url = URL.createObjectURL(blob);
+    const det = new ol.layer.Image({ source: new ol.source.ImageStatic({ url, imageExtent: [e[0] + x0 * px, e[3] - y1 * py, e[0] + x1 * px, e[3] - y0 * py], projection: code, interpolate: true }) });
+    const old = P.det, oldUrl = P.url;
+    P.det = det; P.url = url; P.grp.getLayers().push(det);
+    if (old) setTimeout(() => { P.grp.getLayers().remove(old); old.getSource()?.dispose?.(); if (oldUrl) URL.revokeObjectURL(oldUrl); }, 300);
+  }
+  map.on("moveend", () => { for (const it of lazyR) if (it.lazy?.pv && it.lazy.real) pvDetail(it); });
+
   async function rasLoad(it) {
     const L = it.lazy; L.want = true;
-    if (L.real || L.busy) return;
+    if (L.real || L.busy || L.err || L.needPerm) return;
     L.busy = true;
     try {
       const rec = it.rec, code = L.code;
@@ -715,11 +811,21 @@
       }
       if (rec.link && !rec.cog) {
         let url;
-        if (rec.decode === "tif") { const cv = await Loaders.decodeTif(lf); url = URL.createObjectURL(await new Promise(ok => cv.toBlob(ok, "image/png"))); }
-        else url = URL.createObjectURL(lf);
-        it.urls.push(url);
-        real = new ol.layer.Image({ zIndex: 10, source: new ol.source.ImageStatic({ url, imageExtent: rec.extent, projection: code, interpolate: true }) });
+        if (rec.decode === "tif") { real = await pvOpen(it, await (await GeoTIFF.fromBlob(lf)).getImage(), code); if (!real) return; }
+        else { url = URL.createObjectURL(lf); it.urls.push(url); }
+        if (!real) real = new ol.layer.Image({ zIndex: 10, source: new ol.source.ImageStatic({ url, imageExtent: rec.extent, projection: code, interpolate: true }) });
       } else if (rec.cog) {
+        const src = lf ? { blob: lf } : rec.blob ? { blob: rec.blob } : { url: await rec.getUrl() };
+        // Piramidasiz (overview yo'q) katta GeoTIFF: OL to'liq aniqlikdagi plitkalarni o'qishga urinib, hech narsa chizmay qoladi.
+        // Bunday faylga: kichraytirilgan ko'rinish + yaqinlashganda faqat ekrandagi qismini to'liq aniqlikda o'qish.
+        const tiff = src.blob ? await GeoTIFF.fromBlob(src.blob) : await GeoTIFF.fromUrl(src.url);
+        const img0 = await tiff.getImage(), nImg = await tiff.getImageCount().catch(() => 1);
+        if (nImg === 1 && Math.max(img0.getWidth(), img0.getHeight()) > PV_PX) {
+          real = await pvOpen(it, img0, code);
+          if (!real) return;
+        }
+      }
+      if (real) {} else if (rec.cog) {
         const src = lf ? { blob: lf } : rec.blob ? { blob: rec.blob } : { url: await rec.getUrl() };
         const source = new ol.source.GeoTIFF({ sources: [src], projection: code, convertToRGB: "auto", interpolate: true });
         real = new ol.layer.WebGLTile({ zIndex: 10, source });
@@ -727,7 +833,7 @@
           if (source.getState() !== "error") return;
           // URL bo'yicha qism-qism o'qib bo'lmasa — bir marta to'liq olib ko'riladi
           if (!rec.blob && rec.getBlob && !L.fell) { L.fell = true; try { rec.blob = await rec.getBlob(); rasUnload(it); L.want = true; rasUpdate(); return; } catch (e) { console.error(e); } }
-          if (!rasErr.has(it)) { rasErr.add(it); toast(`<b>${esc(rec.name)}</b>: GeoTIFF ochilmadi — ${esc(source.getError()?.message || "noma'lum xato")}`, true); }
+          L.err = true; rasErrNote(it, new Error("GeoTIFF ochilmadi — " + (source.getError()?.message || "noma'lum xato"))); if (rec.link) rasUpdate();
         });
       } else {
         let url;
@@ -739,8 +845,9 @@
       if (!L.want) rasUnload(it);
     } catch (e) {
       console.error(e);
-      if (!rasErr.has(it)) { rasErr.add(it); toast(`<b>${esc(it.title)}</b>: rastr ochilmadi — ${esc(e.message || e)}`, true); }
-    } finally { L.busy = false; }
+      L.err = true; rasErrNote(it, e);
+      if (it.rec?.link) rasUpdate(); // diskdagisi ochilmasa — server nusxasi yana ko'rsatiladi
+    } finally { L.busy = false; rasUpdate(); }
   }
   /* ---------- Kompyuterdagi papka (File System Access API, Chrome/Edge) ---------- */
   const dirs = new Map(); // pid → FileSystemDirectoryHandle (IndexedDB'da saqlanadi)
@@ -803,13 +910,15 @@
     const view = map.getView(), res = view.getResolution(), vext = view.calculateExtent(size);
     const live = new Set(sections.flatMap(s => s.items));
     // Papkadan ulangan nusxasi bor (bir xil nomli) server/brauzer rastri bu kompyuterda chizilmaydi — diskdagisi ko'rsatiladi
-    const linkedNames = new Set([...lazyR].filter(i => i.rec?.link && live.has(i)).map(i => baseName(i.rec.name)));
+    const linkedNames = new Set([...lazyR].filter(i => i.rec?.link && live.has(i) && !i.lazy?.err && !i.lazy?.needPerm).map(i => baseName(i.rec.name)));
     const cand = { cog: [], img: [] };
     fpSrc.clear();
     const fps = [];
+    let shSig = "";
     for (const it of [...lazyR]) {
       if (!live.has(it) || !map.getLayers().getArray().includes(it.layer)) { rasUnload(it); lazyR.delete(it); continue; }
       it.shadow = !it.rec?.link && linkedNames.has(baseName(it.rec?.name));
+      if (it.shadow) shSig += it.id + ",";
       if (it.shadow || !it.layer.getVisible() || !ol.extent.intersects(it.extent, vext)) { it.lazy.want = false; continue; }
       const w = ol.extent.getWidth(it.extent) / res, h = ol.extent.getHeight(it.extent) / res;
       const ix = ol.extent.getIntersection(it.extent, vext);
@@ -818,9 +927,12 @@
     }
     const act = new Set();
     for (const k of ["cog", "img"]) cand[k].filter(c => c.score > 0).sort((a, b) => b.score - a.score).slice(0, RAS_MAX[k]).forEach(c => act.add(c.it));
+    let opening = 0;
     for (const it of lazyR) {
-      if (act.has(it)) rasLoad(it);
-      else {
+      if (act.has(it)) {
+        rasLoad(it);
+        if (!it.lazy.real && !it.lazy.err && !it.lazy.needPerm) { opening++; const f = new ol.Feature(ol.geom.Polygon.fromExtent(it.extent)); f.set("c", it.color); fps.push(f); }
+      } else {
         rasUnload(it);
         if (!it.shadow && it.layer.getVisible() && ol.extent.intersects(it.extent, vext)) {
           const f = new ol.Feature(ol.geom.Polygon.fromExtent(it.extent)); f.set("c", it.color); fps.push(f);
@@ -828,10 +940,12 @@
       }
     }
     if (fps.length) fpSrc.addFeatures(fps);
-    const hidden = fps.length;
+    const hidden = fps.length - opening;
     const el = $("rasHint");
-    if (el) { el.hidden = !hidden; el.textContent = `${hidden} ta rastr ramka bilan ko'rsatilgan — ko'rish uchun yaqinlashtiring`; }
+    if (el) { el.hidden = !fps.length; el.textContent = [opening ? `${opening} ta ortofoto ochilmoqda…` : "", hidden ? `${hidden} ta rastr ramka bilan ko'rsatilgan — ko'rish uchun yaqinlashtiring` : ""].filter(Boolean).join(" · "); }
+    if (shSig !== rasShSig) { rasShSig = shSig; render(); }
   }
+  let rasShSig = "";
   map.on("moveend", rasUpdate);
   $("linkPerm")?.addEventListener("click", askPerm);
   map.getLayers().on("remove", rasUpdate);
