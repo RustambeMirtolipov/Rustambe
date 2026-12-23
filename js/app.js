@@ -652,6 +652,27 @@
     }));
     return { put: rec => tx("readwrite", st => st.put(rec)), del: pid => tx("readwrite", st => st.delete(pid)), all: () => tx("readonly", st => st.getAll()) };
   })();
+  /* ---- Katta vektor qatlam: geometriya xotirada faqat xaritada (OL) turadi; saqlash uchun siqilgan nusxa (gzip Blob) ---- */
+  const BIG_FEATS = 20000;
+  const rnd8 = (k, v) => typeof v === "number" && !Number.isInteger(v) ? Math.round(v * 1e8) / 1e8 : v; // 1e-8° ≈ 1 mm
+  async function gjToGz(gj) {
+    // Bo'laklab yoziladi — 150 MB lik bitta JSON satri yaratilmaydi
+    const cs = new CompressionStream("gzip"), w = cs.writable.getWriter(), enc = new TextEncoder();
+    const out = new Response(cs.readable).blob();
+    const { features, ...head } = gj, h = JSON.stringify(head);
+    await w.write(enc.encode(h.slice(0, -1) + (h.length > 2 ? "," : "") + '"features":['));
+    for (let i = 0; i < features.length; i += 2000)
+      await w.write(enc.encode((i ? "," : "") + features.slice(i, i + 2000).map(f => JSON.stringify(f, rnd8)).join(",")));
+    await w.write(enc.encode("]}")); await w.close();
+    return out;
+  }
+  const gzToGj = async blob => JSON.parse(await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).text());
+  // rec.gj (katta) → rec.gjz; xaritadagi qatlam qurib bo'lingandan keyin chaqiriladi
+  async function packBig(rec) {
+    if (rec.kind !== "vector" || !rec.gj || (rec.gj.features?.length || 0) < BIG_FEATS || typeof CompressionStream === "undefined") return false;
+    rec.gjz = await gjToGz(rec.gj); rec.gj = null;
+    return true;
+  }
   const saveRec = rec => rec.remote ? Promise.resolve() : DB.put(rec).catch(e => { console.error(e); toast("Qatlam brauzerga saqlanmadi (xotira yetmadi?) — sahifa yangilansa yo'qoladi: " + esc(e?.message || e), true); });
 
   async function addResult(r, sec) {
@@ -683,6 +704,7 @@
       crs.warn = crs.warn.concat(r.warn || []);
     }
     const item = buildItem(rec, sec);
+    if (rec.kind === "vector") { r.geojson = null; await packBig(rec); } // xom GeoJSON xotiradan chiqariladi
     sec.items.unshift(item);
     if (collapsed.delete(sec.id)) store.set("collapsed", [...collapsed]);
     render();
@@ -1017,18 +1039,28 @@
   { const r0 = render; render = (...a) => { const v = r0(...a); rasUpdate(); return v; }; }
 
   // Sahifa ochilganda saqlangan qatlamlarni tiklash
-  DB.all().then(recs => {
+  DB.all().then(async recs => {
     if (!recs?.length) return;
     recs.sort((a, b) => a.t - b.t);
-    let n = 0;
+    let n = 0; const bad = [];
     for (const rec of recs) if (rec.sec === "__dir" && rec.handle) dirs.set(rec.pid, rec.handle);
+    const big = [];
     for (const rec of recs) {
       const sec = sections.find(x => x.id === rec.sec && x.upload);
       if (!sec) continue;
-      try { sec.items.unshift(buildItem(rec, sec)); n++; } catch (e) { console.error(e); }
+      if (rec.kind === "vector" && !rec.gj && rec.gjz) { big.push([rec, sec]); continue; } // keyin, birma-bir
+      try {
+        sec.items.unshift(buildItem(rec, sec)); n++;
+        if (await packBig(rec)) await saveRec(rec); // eski katta yozuv bir marta siqilgan ko'rinishga o'tkaziladi
+      } catch (e) { console.error(e); bad.push(rec.name); }
     }
     render();
-    if (n) toast(`Saqlangan ${n} ta qatlam tiklandi`);
+    if (n) toast(`Saqlangan ${n} ta qatlam tiklandi${big.length ? ` · ${big.length} ta katta qatlam ochilmoqda…` : ""}`);
+    for (const [rec, sec] of big) {
+      try { rec.gj = await gzToGj(rec.gjz); const it = buildItem(rec, sec); rec.gj = null; sec.items.unshift(it); render(); }
+      catch (e) { rec.gj = null; console.error(e); bad.push(rec.name); }
+    }
+    if (bad.length) toast(`Ochilmagan qatlam: ${bad.map(esc).join(", ")} — ro'yxatdan o'chirib qayta yuklang`, true);
   }).catch(e => console.error(e));
 
   /* ---------- Bir xil nomli fayl: so'rash (qabul / rad, "hammasiga") ---------- */

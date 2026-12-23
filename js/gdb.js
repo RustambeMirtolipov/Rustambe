@@ -183,15 +183,15 @@
   }
 
   // files: [{ name: "a00000009.gdbtable", buf: () => Promise<ArrayBuffer> }] — bitta .gdb papkasidagilar
-  async function read(files, gdbName) {
-    try { return await read1(files, gdbName); }
+  async function read(files, gdbName, onLayer) {
+    try { return await read1(files, gdbName, onLayer); }
     catch (e) { return { results: [], notes: [`${gdbName}: o'qilmadi — ${e.message || e}`] }; }
   }
-  async function read1(files, gdbName) {
+  async function read1(files, gdbName, onLayer) {
     const by = new Map(files.map(f => [f.name.toLowerCase(), f]));
     const get = n => by.get(n);
     const cat1 = get("a00000001.gdbtable"), cat2 = get("a00000001.gdbtablx");
-    const notes = [], results = [];
+    const notes = [], results = []; let got = 0;
     let list;
     if (cat1 && cat2) {
       const cat = readTable(await cat1.buf(), await cat2.buf());
@@ -218,10 +218,11 @@
         let first = null;
         const find = c => { if (first) return; if (typeof c[0] === "number") first = c; else c.forEach(find); };
         feats.slice(0, 5).forEach(f => find(f.geometry.coordinates));
-        results.push({ kind: "vector", name: nm, geojson: { type: "FeatureCollection", features: feats }, prj: t.geom.wkt && !/^\{B286C06B/i.test(t.geom.wkt) ? t.geom.wkt : null, sample: first, count: feats.length, fmt: "GDB" });
+        const res = { kind: "vector", name: nm, geojson: { type: "FeatureCollection", features: feats }, prj: t.geom.wkt && !/^\{B286C06B/i.test(t.geom.wkt) ? t.geom.wkt : null, sample: first, count: feats.length, fmt: "GDB" }; t.rows = null;
+        if (onLayer) { got++; await onLayer(res); } else results.push(res);
       } catch (e) { console.error(e); notes.push(`${gdbName}/${nm}: o'qilmadi — ${e.message || e}`); }
     }
-    if (!results.length && !notes.length) notes.push(`${gdbName}: geobazada xarita qatlami topilmadi`);
+    if (!results.length && !got && !notes.length) notes.push(`${gdbName}: geobazada xarita qatlami topilmadi`);
     return { results, notes };
   }
 
