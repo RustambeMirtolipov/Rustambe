@@ -783,15 +783,17 @@
     let pid = null;
     for (const [k, v] of dirs) { try { if (await v.isSameEntry(h)) { pid = k; break; } } catch {} }
     if (!pid) { pid = "dir_" + Date.now(); dirs.set(pid, h); await DB.put({ pid, sec: "__dir", handle: h, name: h.name, t: Date.now() }).catch(e => console.error(e)); }
-    const have = loadedNames(), ok = [], skip = [];
+    // Bir xil nom tekshiruvi bu yerda yo'q: faqat shu papkadan aynan shu fayl allaqachon ulangan bo'lsa o'tkaziladi
+    const linked = new Set(sections.flatMap(s => s.items).filter(i => i.rec?.link?.dir === pid).map(i => i.rec.link.path));
+    const ok = [], skip = [];
     const { results, notes } = await Loaders.linkScan(files, (i, n, name) => toast(`Papka: ${i}/${n} — <b>${esc(name)}</b>${ok.length ? ` · ulandi: ${ok.length}` : ""}`));
     for (const r of results) {
-      if (have.has(baseName(r.name))) { skip.push(r.name); continue; }
+      if (linked.has(r.path)) { skip.push(r.name); continue; }
       r.link = { dir: pid, path: r.path };
       try { const a = await addResult(r, sec); if (a) ok.push(a); } catch (e) { console.error(e); notes.push(`${r.name}: ${e.message || e}`); }
     }
-    if (skip.length) notes.push(`Allaqachon bor (o'tkazib yuborildi): ${skip.length} ta`);
-    toast(`<b>"${esc(h.name)}"</b> papkasidan ${ok.length} ta ortofoto ulandi — fayllar yuklanmadi, diskdan o'qiladi (faqat shu kompyuterda ko'rinadi).${notes.length ? "<br>" + notes.map(esc).join("<br>") : ""}`, !ok.length);
+    if (skip.length) notes.push(`Shu papkadan avval ulangan (o'tkazib yuborildi): ${skip.length} ta`);
+    toast(`<b>"${esc(h.name)}"</b> papkasidan ${ok.length} ta ortofoto ulandi — fayllar yuklanmadi, diskdan o'qiladi (faqat shu kompyuterda ko'rinadi). Bir xil nomli server/brauzer nusxasi bu kompyuterda chizilmaydi, o'chirilmaydi.${notes.length ? "<br>" + notes.map(esc).join("<br>") : ""}`, !ok.length && !skip.length);
   }
 
   let rasT = null;
@@ -800,12 +802,15 @@
     const size = map.getSize(); if (!size) return;
     const view = map.getView(), res = view.getResolution(), vext = view.calculateExtent(size);
     const live = new Set(sections.flatMap(s => s.items));
+    // Papkadan ulangan nusxasi bor (bir xil nomli) server/brauzer rastri bu kompyuterda chizilmaydi — diskdagisi ko'rsatiladi
+    const linkedNames = new Set([...lazyR].filter(i => i.rec?.link && live.has(i)).map(i => baseName(i.rec.name)));
     const cand = { cog: [], img: [] };
     fpSrc.clear();
     const fps = [];
     for (const it of [...lazyR]) {
       if (!live.has(it) || !map.getLayers().getArray().includes(it.layer)) { rasUnload(it); lazyR.delete(it); continue; }
-      if (!it.layer.getVisible() || !ol.extent.intersects(it.extent, vext)) { it.lazy.want = false; continue; }
+      it.shadow = !it.rec?.link && linkedNames.has(baseName(it.rec?.name));
+      if (it.shadow || !it.layer.getVisible() || !ol.extent.intersects(it.extent, vext)) { it.lazy.want = false; continue; }
       const w = ol.extent.getWidth(it.extent) / res, h = ol.extent.getHeight(it.extent) / res;
       const ix = ol.extent.getIntersection(it.extent, vext);
       const score = Math.min(w, h) >= RAS_MINPX ? (ol.extent.getWidth(ix) / res) * (ol.extent.getHeight(ix) / res) : 0;
@@ -817,7 +822,7 @@
       if (act.has(it)) rasLoad(it);
       else {
         rasUnload(it);
-        if (it.layer.getVisible() && ol.extent.intersects(it.extent, vext)) {
+        if (!it.shadow && it.layer.getVisible() && ol.extent.intersects(it.extent, vext)) {
           const f = new ol.Feature(ol.geom.Polygon.fromExtent(it.extent)); f.set("c", it.color); fps.push(f);
         }
       }
