@@ -1,6 +1,6 @@
 /* Portal sozlamalari: nomi, fon xaritalari va qatlam guruhlari shu yerda o'zgartiriladi. */
 window.PORTAL = {
-  name: "Geoportal",
+  name: "R-Portal",
   subtitle: "Elektron xarita portali · WGS-84",
   center: [64.6, 41.4],   // [uzunlik, kenglik] — O'zbekiston markazi
   zoom: 6,

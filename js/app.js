@@ -237,18 +237,19 @@
             <div class="sg-body">${sec.items.filter(i => i.sub === s).map(i => itemRow(sec, i)).join("")}</div></div>`;
         }).join("");
       } else {
-        const shN = sec.items.filter(i => i.shadow).length;
-        body = (shN ? `<p class="hint">${shN} ta server nusxasi yashirildi — bir xil nomli fayl kompyuterdagi papkadan ko'rsatilmoqda (server nusxasi o'chirilmagan).</p>` : "") + sec.items.filter(i => !i.shadow).map(it => itemRow(sec, it) + (it.children && !collapsed.has("kids:" + it.id) ? `<div class="sub">${it.children.map(c => itemRow(sec, c, true)).join("")}</div>` : "")).join("");
+        const shN = sec.items.filter(i => i.shadow).length, offN = sec.items.filter(i => i.srcOff).length;
+        body = (offN ? `<p class="hint">${offN} ta ortofoto yashirin — ${!ortoSrc.disk && !ortoSrc.srv ? "papka va server" : !ortoSrc.disk ? "papka" : "server"} manbasi o'chirilgan (📁 tugmasi orqali yoqiladi).</p>` : "")
+          + (shN ? `<p class="hint">${shN} ta server nusxasi yashirildi — bir xil nomli fayl kompyuterdagi papkadan ko'rsatilmoqda (server nusxasi o'chirilmagan).</p>` : "") + sec.items.filter(i => !i.shadow && !i.srcOff).map(it => itemRow(sec, it) + (it.children && !collapsed.has("kids:" + it.id) ? `<div class="sub">${it.children.map(c => itemRow(sec, c, true)).join("")}</div>` : "")).join("");
       }
       const empty = sec.upload && !sec.items.length ? `<p class="hint">${sec.hint ? esc(sec.hint) : sec.id === "imp" ? "DXF, KML/KMZ, GPX, GeoJSON, SHP, TXT/CSV/Excel (No, X, Y, H) faylini + bilan yuklang yoki xaritaga sudrab tashlang. Tizim va zona avtomatik aniqlanadi." : sec.split ? "UZKAD .shp yoki .zip yuklang (+). Maydon bo'yicha ichki qatlamlarga ajratiladi." : "Fayl yuklanmagan. Yuklash uchun + ni bosing."}</p>` : "";
-      const n = sec.radio ? "" : sec.items.filter(i => !i.shadow).length || "";
+      const n = sec.radio ? "" : sec.items.filter(i => !i.shadow && !i.srcOff).length || "";
       const anyOn = sec.items.some(i => i.layer.getVisible());
       const gvis = sec.items.length ? `<input type="checkbox" class="g-vis" data-act="gvis" data-sec="${sec.id}" ${anyOn ? "checked" : ""} title="${sec.radio ? (anyOn ? "Fon xaritani o'chirish" : "Fon xaritani yoqish") : (anyOn ? "Guruhdagi hamma qatlamni o'chirish" : "Guruhdagi hamma qatlamni yoqish")}" aria-label="${esc(sec.title)}: yoqish/o'chirish">` : "";
       return `<div class="group ${collapsed.has(sec.id) ? "collapsed" : ""}" data-sec="${sec.id}">
         <div class="g-head" data-act="toggle" role="button" tabindex="0" aria-expanded="${!collapsed.has(sec.id)}">${icon.caret}
           <span class="g-icon" style="background:${sec.color}">${esc(sec.short)}</span>
           <span class="g-title">${esc(sec.title)}</span><span class="g-count">${n}</span>${gvis}
-          ${sec.id === "orto" ? `<button class="g-up" data-act="linkdir" data-sec="${sec.id}" title="Kompyuterdagi papkadan ulash — fayllar yuklanmaydi, to'g'ridan-to'g'ri diskdan ko'rsatiladi (faqat shu kompyuterda)" aria-label="Papkadan ulash">${icon.folder}</button>` : ""}
+          ${sec.id === "orto" ? `<button class="g-up" data-act="linkdir" data-sec="${sec.id}" title="Manba: kompyuterdagi papka / server — tanlash va papka ulash" aria-label="Ortofoto manbasi va papkadan ulash">${icon.folder}</button>` : ""}
           ${sec.upload ? `<button class="g-up" data-act="upload" data-sec="${sec.id}" title="Fayl yuklash" aria-label="${esc(sec.title)}: fayl yuklash">${icon.plus}</button>` : ""}</div>
         <div class="g-body">${empty}${body}</div></div>`;
     }).join("");
@@ -294,7 +295,20 @@
     const t = e.target.closest("[data-act]");
     if (!t) return;
     const act = t.dataset.act;
-    if (act === "linkdir") { e.stopPropagation(); if (!canUp()) return toast(NO_UP, true); return linkDir(t.dataset.sec); }
+    if (act === "linkdir") {
+      e.stopPropagation();
+      const secId = t.dataset.sec, its = sections.find(x => x.id === secId).items;
+      const nd = its.filter(i => i.rec?.link).length, ns = its.length - nd, ck = v => v ? "☑" : "☐";
+      return openDd(t, [
+        { group: "Qayerdan ko'rsatilsin", value: "disk", label: `${ck(ortoSrc.disk)} 💻 Kompyuterdagi papka (${nd})` },
+        { group: "Qayerdan ko'rsatilsin", value: "srv", label: `${ck(ortoSrc.srv)} ☁ Server / brauzer (${ns})` },
+        { group: "Papka", value: "link", label: "📁 Papkani ulash…" }
+      ], null, v => {
+        if (v === "link") { if (!canUp()) return toast(NO_UP, true); return linkDir(secId); }
+        ortoSrc[v] = !ortoSrc[v]; localStorage.setItem("gp_ortoSrc", JSON.stringify(ortoSrc));
+        rasShSig = null; rasRun();
+      });
+    }
     if (act === "upload") { e.stopPropagation(); const us = sections.find(s => s.id === t.dataset.sec); return us?.onAdd ? us.onAdd() : pickFiles(t.dataset.sec); }
     if (act === "gvis") { e.stopPropagation(); return setGroupVis(t.dataset.sec, t.checked); }
     if (act === "toggle") return toggleKey(t.closest(".group").dataset.sec);
@@ -685,6 +699,8 @@
   // Bir vaqtda faqat RAS_MAX ta rastr ochiq turadi; boshqalari ekranda ramka (footprint) bo'lib ko'rinadi.
   // Ma'lumot (brauzer xotirasi yoki server) o'zgarmaydi — faqat ochish/yopish.
   const RAS_MAX = { cog: 8, img: 12 }, RAS_MINPX = 40;
+  // Ortofoto manbasi: kompyuterdagi papka (disk) va server/brauzer (srv) — alohida yoqib-o'chiriladi
+  const ortoSrc = (() => { try { return { disk: true, srv: true, ...JSON.parse(localStorage.getItem("gp_ortoSrc") || "{}") }; } catch { return { disk: true, srv: true }; } })();
   const lazyR = new Set();
   const fpSrc = new ol.source.Vector();
   const fpLayer = new ol.layer.Vector({ source: fpSrc, zIndex: 11, style: f => new ol.style.Style({
@@ -910,16 +926,17 @@
     const view = map.getView(), res = view.getResolution(), vext = view.calculateExtent(size);
     const live = new Set(sections.flatMap(s => s.items));
     // Papkadan ulangan nusxasi bor (bir xil nomli) server/brauzer rastri bu kompyuterda chizilmaydi — diskdagisi ko'rsatiladi
-    const linkedNames = new Set([...lazyR].filter(i => i.rec?.link && live.has(i) && !i.lazy?.err && !i.lazy?.needPerm).map(i => baseName(i.rec.name)));
+    const linkedNames = new Set(!ortoSrc.disk ? [] : [...lazyR].filter(i => i.rec?.link && live.has(i) && !i.lazy?.err && !i.lazy?.needPerm).map(i => baseName(i.rec.name)));
     const cand = { cog: [], img: [] };
     fpSrc.clear();
     const fps = [];
     let shSig = "";
     for (const it of [...lazyR]) {
       if (!live.has(it) || !map.getLayers().getArray().includes(it.layer)) { rasUnload(it); lazyR.delete(it); continue; }
-      it.shadow = !it.rec?.link && linkedNames.has(baseName(it.rec?.name));
-      if (it.shadow) shSig += it.id + ",";
-      if (it.shadow || !it.layer.getVisible() || !ol.extent.intersects(it.extent, vext)) { it.lazy.want = false; continue; }
+      it.srcOff = it.rec?.sec === "orto" && (it.rec.link ? !ortoSrc.disk : !ortoSrc.srv);
+      it.shadow = !it.srcOff && !it.rec?.link && linkedNames.has(baseName(it.rec?.name));
+      if (it.shadow || it.srcOff) shSig += it.id + (it.srcOff ? "o," : ",");
+      if (it.shadow || it.srcOff || !it.layer.getVisible() || !ol.extent.intersects(it.extent, vext)) { it.lazy.want = false; continue; }
       const w = ol.extent.getWidth(it.extent) / res, h = ol.extent.getHeight(it.extent) / res;
       const ix = ol.extent.getIntersection(it.extent, vext);
       const score = Math.min(w, h) >= RAS_MINPX ? (ol.extent.getWidth(ix) / res) * (ol.extent.getHeight(ix) / res) : 0;
@@ -934,7 +951,7 @@
         if (!it.lazy.real && !it.lazy.err && !it.lazy.needPerm) { opening++; const f = new ol.Feature(ol.geom.Polygon.fromExtent(it.extent)); f.set("c", it.color); fps.push(f); }
       } else {
         rasUnload(it);
-        if (!it.shadow && it.layer.getVisible() && ol.extent.intersects(it.extent, vext)) {
+        if (!it.shadow && !it.srcOff && it.layer.getVisible() && ol.extent.intersects(it.extent, vext)) {
           const f = new ol.Feature(ol.geom.Polygon.fromExtent(it.extent)); f.set("c", it.color); fps.push(f);
         }
       }

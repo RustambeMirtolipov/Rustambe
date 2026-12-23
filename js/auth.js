@@ -159,6 +159,7 @@
 
   /* ---------- Umumiy qatlamlar ---------- */
   const MAXF = 50 * 1024 * 1024; // bepul tarif: bitta fayl 50 MB gacha
+  const BIGV = 3 * 1024 * 1024;  // bundan katta vektor qatlam jadvalga emas, siqilgan fayl bo'lib omborga yoziladi
   let migrated = true; // 002_sync.sql ishga tushirilganmi
   const noMig = e => /private|workspace|column|relation/i.test(e?.message || "") && (migrated = false, true);
 
@@ -172,6 +173,17 @@
       file = `${user.id}/${crypto.randomUUID()}.${rec.cog ? "tif" : "png"}`;
       const { error } = await sb.storage.from("rasters").upload(file, blob, { contentType: rec.cog ? "image/tiff" : "image/png" });
       if (error) throw error;
+    } else if (rec.kind === "vector" && data.gj) {
+      // Katta vektor qatlam (masalan, 150 ming poligon) jadval qatoriga sig'maydi — siqilgan fayl qilib omborga yoziladi
+      const json = typeof data.gj === "string" ? data.gj : JSON.stringify(data.gj, (k, v) => typeof v === "number" && !Number.isInteger(v) ? Math.round(v * 1e8) / 1e8 : v); // 1e-8° ≈ 1 mm
+      if (json.length > BIGV) {
+        const gz = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
+        if (gz.size > MAXF) throw new Error(`qatlam siqilgandan keyin ham ${(gz.size / 1048576).toFixed(0)} MB — bepul tarifda bitta fayl 50 MB gacha. Qatlamni bo'lib yuklang.`);
+        file = `${user.id}/${crypto.randomUUID()}.geojson.gz`;
+        const { error } = await sb.storage.from("rasters").upload(file, gz, { contentType: "application/gzip" });
+        if (error) throw error;
+        delete data.gj; data.gjFile = true;
+      }
     }
     const row = { sec: rec.sec, name: rec.name, kind: rec.kind, data, file, author: name() };
     if (priv) row.private = true;
@@ -238,7 +250,7 @@
     const { data, error } = q;
     if (error) return G.toast("Server qatlamlari yuklanmadi: " + esc(error.message), true);
     const localIt = new Map(G.sections.flatMap(s => s.items.filter(i => i.rec?.srv && !i.rec.remote).map(i => [i.rec.srv, i])));
-    let n = 0, m = 0;
+    let n = 0, m = 0; const big = [];
     for (const row of data) {
       const li = localIt.get(row.id);
       if (li) { if (li.rec.priv !== !!row.private) { li.rec.priv = !!row.private; G.saveRec(li.rec); } continue; }
@@ -252,10 +264,22 @@
           rec.getUrl = () => signedUrl(row.file);
           rec.getBlob = async () => { const { data: b, error: e2 } = await sb.storage.from("rasters").download(row.file); if (e2) throw e2; return b; };
         }
+        if (row.kind === "vector" && row.file && !rec.gj) { big.push({ row, rec, sec }); continue; }
         sec.items.push(G.buildItem(rec, sec)); row.private ? m++ : n++;
       } catch (e) { console.error(row.name, e); }
     }
     G.render();
+    // Katta vektor qatlamlar (siqilgan fayl) — ro'yxat chiqqandan keyin, birma-bir
+    (async () => {
+      for (const { row, rec, sec } of big) {
+        try {
+          const { data: b, error: e2 } = await sb.storage.from("rasters").download(row.file); if (e2) throw e2;
+          rec.gj = JSON.parse(await new Response(b.stream().pipeThrough(new DecompressionStream("gzip"))).text());
+          if (!remoteLoaded) return;
+          sec.items.push(G.buildItem(rec, sec)); G.render();
+        } catch (e) { console.error(row.name, e); G.toast(`<b>${esc(row.name)}</b> serverdan olinmadi: ${esc(e.message || e)}`, true); }
+      }
+    })();
     if (n || m) G.toast(`Serverdan yuklandi: ${[m && m + " ta shaxsiy", n && n + " ta umumiy"].filter(Boolean).join(", ")} qatlam`);
   }
 

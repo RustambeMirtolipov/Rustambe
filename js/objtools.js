@@ -140,7 +140,7 @@
         y += 5.4;
       });
       pdf.setFontSize(7.5); pdf.setTextColor(110);
-      pdf.text(pdfTxt(`Geoportal · muallif: Mirtolipov Rustambek · ${date}`), L, 292);
+      pdf.text(pdfTxt(`${window.PORTAL?.name || "R-Portal"} · muallif: Mirtolipov Rustambek · ${date}`), L, 292);
       pdf.setTextColor(0);
     });
     download(fileName(fs) + ".pdf", pdf.output("blob"));
