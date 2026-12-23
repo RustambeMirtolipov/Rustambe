@@ -262,7 +262,7 @@
     const rows = [];
     const sysName = r.grid?.metric ? r.grid.name : G.xyInfo(ol.proj.toLonLat(r.center)).name;
     const today = new Date().toLocaleDateString("ru-RU");
-    rows.push({ head: `${window.PORTAL?.name || "Geoportal"} — elektron xarita portali` });
+    rows.push({ head: `${window.PORTAL?.name || "R-Portal"} — elektron xarita portali` });
     rows.push({ cells: [["Nomi", st.title || "Xarita", 1]] });
     rows.push({ cells: [["Masshtab", fmtScale(scale), .5], ["Sana", today, .5]] });
     rows.push({ cells: [["Koordinata tizimi", sysName, 1]] });
@@ -384,7 +384,7 @@
       font(5, 800, FONTH); c.fillStyle = "#0b1f4b"; c.textAlign = "center"; c.textBaseline = "middle";
       c.fillText(st.title || "Xarita", P(L.F.x + L.F.w / 2), ty + th / 2, P(L.F.w - 90));
       font(2.4, 500); c.fillStyle = "#5a6580"; c.textAlign = "left";
-      c.fillText(window.PORTAL?.name || "Geoportal", P(L.F.x + 3), ty + th / 2 - P(1.8));
+      c.fillText(window.PORTAL?.name || "R-Portal", P(L.F.x + 3), ty + th / 2 - P(1.8));
       c.fillText(`${G.sysTitle()} · ${fmtScale(scale)}`, P(L.F.x + 3), ty + th / 2 + P(1.8));
       c.textAlign = "right";
       c.fillText(`© ${new Date().getFullYear()} ${AUTHOR}`, P(L.F.x + L.F.w - 3), ty + th / 2 - P(1.8));
@@ -414,7 +414,7 @@
       } else {
         if (!window.jspdf) await G.loadScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js");
         const pdf = new window.jspdf.jsPDF({ orientation: L.w > L.h ? "landscape" : "portrait", unit: "mm", format: [L.w, L.h], compress: true });
-        pdf.setProperties({ title: st.title || "Xarita", author: AUTHOR, creator: window.PORTAL?.name || "Geoportal", subject: `Masshtab ${fmtScale(scale)}` });
+        pdf.setProperties({ title: st.title || "Xarita", author: AUTHOR, creator: window.PORTAL?.name || "R-Portal", subject: `Masshtab ${fmtScale(scale)}` });
         pdf.addImage(data, "JPEG", 0, 0, L.w, L.h, undefined, "FAST");
         pdf.save(name + ".pdf");
       }
