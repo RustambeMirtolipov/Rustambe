@@ -275,7 +275,7 @@
 
   /* ---------- DXF (AutoCAD) ---------- */
   let dxfLoading;
-  const needDxf = () => window.DxfParser ? Promise.resolve() : dxfLoading || (dxfLoading = loadJs("https://cdn.jsdelivr.net/npm/dxf-parser@1.1.2/dist/dxf-parser.js"));
+  const needDxf = () => window.DxfParser ? Promise.resolve() : dxfLoading || (dxfLoading = loadJs("lib/vendor/dxf-parser-1.1.2.js"));
   function decodeText(buf) {
     try { return new TextDecoder("utf-8", { fatal: true }).decode(buf); }
     catch { return new TextDecoder("windows-1251").decode(buf); }
@@ -455,7 +455,7 @@
 
   /* ---------- TXT / CSV / Excel: nuqtalar (No, X, Y, H) ---------- */
   let xlsxLoading;
-  const needXlsx = () => window.XLSX ? Promise.resolve() : xlsxLoading || (xlsxLoading = loadJs("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"));
+  const needXlsx = () => window.XLSX ? Promise.resolve() : xlsxLoading || (xlsxLoading = loadJs("lib/vendor/xlsx-0.20.3.full.min.js"));
   function loadJs(src) {
     return new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error("modul yuklanmadi: " + src)); document.head.appendChild(s); });
   }

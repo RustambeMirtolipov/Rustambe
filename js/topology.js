@@ -6,7 +6,7 @@
 {
   const G = window.geoportal, D = G.draw, esc = G.esc;
   const TOL = 0.01; // 1%
-  const TURF = "https://cdn.jsdelivr.net/npm/@turf/turf@7.2.0/turf.min.js";
+  const TURF = "lib/vendor/turf-7.2.0.min.js";
   const ensureTurf = async () => { if (!window.turf) await G.loadScript(TURF); };
   const api = () => G.polyApi;
   const isMain = f => f.getGeometry()?.getType() === "Polygon" && f.get(api().PARENT) == null && f.get("Turi") !== "Matn";

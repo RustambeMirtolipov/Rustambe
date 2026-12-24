@@ -74,7 +74,7 @@
     .filter(([, v]) => v && v !== "—").map(([k, v]) => [k, G.lat(String(v))]);
 
   async function catXlsx(fs, info) {
-    if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"); }
+    if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("lib/vendor/xlsx-0.20.3.full.min.js"); }
     const wb = XLSX.utils.book_new(), used = new Set();
     fs.forEach((f, i) => {
       const c = catalog(f, info), t = titleOf(f, i);
@@ -96,7 +96,7 @@
   // jsPDF standart shriftida yo'q belgilar o'rniga
   const pdfTxt = s => G.lat(String(s ?? "")).replace(/№/g, "No ").replace(/[ʻʼ‘’`]/g, "'").replace(/[–—]/g, "-").replace(/[^\x20-\xff]/g, "?");
   async function catPdf(fs, info) {
-    if (!window.jspdf) { G.toast("PDF moduli yuklanmoqda…"); await G.loadScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"); }
+    if (!window.jspdf) { G.toast("PDF moduli yuklanmoqda…"); await G.loadScript("lib/vendor/jspdf-2.5.2.umd.min.js"); }
     const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", compress: true });
     const L = 15, R = 195, date = new Date().toLocaleDateString("uz");
     fs.forEach((f, i) => {
@@ -163,7 +163,7 @@
     try { localStorage.setItem("gp_bufDist", d); } catch {}
     const union = r.box.querySelector("#obUnion")?.checked;
     try {
-      if (!window.turf) { G.toast("Bufer moduli yuklanmoqda…"); await G.loadScript("https://cdn.jsdelivr.net/npm/@turf/turf@7.2.0/turf.min.js"); }
+      if (!window.turf) { G.toast("Bufer moduli yuklanmoqda…"); await G.loadScript("lib/vendor/turf-7.2.0.min.js"); }
       let geoms = sel.map(f => turf.buffer(D.fmt.writeFeatureObject(f), d, { units: "meters", steps: 16 })).filter(Boolean);
       if (union && geoms.length > 1) geoms = [geoms.reduce((a, b) => turf.union(turf.featureCollection([a, b])) || a)];
       const out = [];
@@ -215,7 +215,7 @@
     if (!fs.length) return;
     const f0 = fs[0], hasFill = fs.some(f => f.getGeometry().getType() === "Polygon");
     const orig = fs.map(f => ["__stroke", "__fill", "__fillOp", "__sw"].map(k => f.get(k)));
-    const st = f0.get("__stroke") || f0.get("__color") || PINK, fl = f0.get("__fill") || f0.get("__color") || PINK, op = f0.get("__fillOp") ?? 0.2, sw = f0.get("__sw") || 2.5;
+    const st = G.safeColor(f0.get("__stroke") || f0.get("__color"), PINK), fl = G.safeColor(f0.get("__fill") || f0.get("__color"), PINK), op = +(f0.get("__fillOp") ?? 0.2), sw = +f0.get("__sw") || 2.5;
     const html = `<div class="ob-grid">
       <label>Chegara rangi<input type="color" id="obSt" value="${st.slice(0, 7)}"></label>
       <label>Chegara qalinligi <output id="obSwO">${sw}</output> px<input type="range" id="obSw" min="1" max="8" step="0.5" value="${sw}"></label>

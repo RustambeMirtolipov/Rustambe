@@ -37,6 +37,11 @@ Saytda o'ng yuqoridagi **Kirish → Ro'yxatdan o'tish**. **Eng birinchi ro'yxatd
 ## 3-qadam: chizmalarni boshqalarga ko'rsatish
 `supabase/003_shared_drawings.sql` ni xuddi shunday ishga tushiring. Tahrirlovchi va Administrator chizgan obyekt/poligonlar ruxsatli barcha foydalanuvchilarda "Import" guruhida **"Chizmalar — muallif"** qatlami bo'lib (faqat ko'rish) chiqadi. Ko'ruvchining chizmalari shaxsiy qoladi.
 
+## 7-qadam: himoya
+`supabase/007_security.sql` ni ishga tushiring (birinchi administrator kirib bo'lgandan **keyin**). Shundan so'ng har bir yangi foydalanuvchi "Kutilmoqda" bo'lib qo'shiladi, muallif, egasi va email soxtalashtirilmaydi, oxirgi administratorni tushirib bo'lmaydi. Zarur bo'lsa administratorni SQL Editor orqali tayinlash: `update public.profiles set role = 'admin' where email = '...';`
+
+Panelda qo'lda: **Authentication → Sign In / Providers → Email** da parol uzunligi kamida 12; Supabase va GitHub hisoblarida ikki bosqichli kirish (2FA).
+
 ## Rollar
 | Rol | Huquqi |
 |---|---|

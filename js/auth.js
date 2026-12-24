@@ -4,7 +4,7 @@
   const G = window.geoportal, cfg = window.PORTAL.supabase || {};
   const $ = id => document.getElementById(id), esc = G.esc;
   const ROLES = { pending: "Kutilmoqda", viewer: "Ko'ruvchi", editor: "Tahrirlovchi", admin: "Administrator" };
-  const SDK = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js";
+  const SDK = "lib/vendor/supabase-2.120.1.js";
   let sb = null, user = null, profile = null, remoteLoaded = false;
 
   const role = () => profile?.role || "pending";
@@ -79,7 +79,7 @@
         if (error) throw error;
         closeLogin();
       } else if (mode === "up") {
-        if (password.length < 8) throw new Error("Parol kamida 8 belgidan iborat bo'lsin");
+        if (password.length < 12) throw new Error("Parol kamida 12 belgidan iborat bo'lsin");
         const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name }, emailRedirectTo: location.origin + location.pathname } });
         if (error) throw error;
         closeLogin();
@@ -106,9 +106,9 @@
   }
 
   async function newPassword() {
-    const p = await G.dialog({ title: "Yangi parol", text: "Kamida 8 belgi.", input: true, type: "password", ok: "Saqlash" });
+    const p = await G.dialog({ title: "Yangi parol", text: "Kamida 12 belgi.", input: true, type: "password", ok: "Saqlash" });
     if (!p) return;
-    if (p.length < 8) return G.toast("Parol kamida 8 belgidan iborat bo'lsin", true);
+    if (p.length < 12) return G.toast("Parol kamida 12 belgidan iborat bo'lsin", true);
     const { error } = await sb.auth.updateUser({ password: p });
     G.toast(error ? "Parol o'zgarmadi: " + esc(uzErr(error)) : "Parol yangilandi.", !!error);
   }

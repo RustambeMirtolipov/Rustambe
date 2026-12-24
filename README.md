@@ -1,7 +1,7 @@
 # Geoportal — 1-bosqich (prototip)
 
 ## Ishga tushirish
-Papkani yuklab oling va `index.html` ni Chrome/Edge da oching. Internet kerak (kutubxonalar va fon xaritalari tarmoqdan yuklanadi).
+Papkani yuklab oling va `index.html` ni Chrome/Edge da oching. Internet kerak (fon xaritalari va server uchun; kutubxonalar lib/vendor ichida).
 
 ## Tuzilishi
 - `index.html` — sahifa
