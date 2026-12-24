@@ -2,14 +2,19 @@
 <html lang="uz">
 <head>
 <meta charset="utf-8">
+<!-- Himoya: faqat saytning o'z kodlari ishlaydi; tashqi va sahifaga suqilgan (inline) kodni brauzer bloklaydi.
+     Yangi kutubxona CDN'dan emas, lib/vendor/ ga qo'yib ulanadi. img/connect ochiq: foydalanuvchi WMS/WFS/XYZ xizmatini o'zi ulaydi. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src * data: blob:; connect-src * data: blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<script src="js/guard.js?v=58"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="author" content="Mirtolipov Rustambek">
 <meta name="copyright" content="© 2026 Mirtolipov Rustambek. Barcha huquqlar himoyalangan.">
 <title>R-Portal</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.11.0/ol.css">
-<link rel="stylesheet" href="css/style.css?v=56">
+<link rel="stylesheet" href="lib/vendor/ol-10.11.0.css">
+<link rel="stylesheet" href="css/style.css?v=58">
 </head>
 <body>
 <header id="top">
@@ -153,27 +158,27 @@
 
 <input id="fileInput" type="file" multiple hidden>
 
-<script src="https://cdn.jsdelivr.net/npm/proj4@2.23.0/dist/proj4.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/ol@10.11.0/dist/ol.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/shpjs@6.2.0/dist/shp.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/geotiff@3.0.5/dist-browser/geotiff.js"></script>
-<script src="data/uz_boundaries.js?v=56"></script>
-<script src="data/wayback.js?v=56"></script>
-<script src="js/config.js?v=56"></script>
-<script src="js/crs.js?v=56"></script>
-<script src="js/gdb.js?v=56"></script>
-<script src="js/loaders.js?v=56"></script>
-<script src="js/app.js?v=56"></script>
-<script src="js/draw.js?v=56"></script>
-<script src="js/polygons.js?v=56"></script>
-<script src="js/topology.js?v=56"></script>
-<script src="js/report.js?v=56"></script>
-<script src="js/objtools.js?v=56"></script>
-<script src="js/measure.js?v=56"></script>
-<script src="js/table.js?v=56"></script>
-<script src="js/services.js?v=56"></script>
-<script src="js/print.js?v=56"></script>
-<script src="js/auth.js?v=56"></script>
+<script src="lib/vendor/proj4-2.23.0.js"></script>
+<script src="lib/vendor/ol-10.11.0.js"></script>
+<script src="lib/vendor/shp-6.2.0.js"></script>
+<script src="lib/vendor/jszip-3.10.1.min.js"></script>
+<script src="lib/vendor/geotiff-3.0.5.js"></script>
+<script src="data/uz_boundaries.js?v=58"></script>
+<script src="data/wayback.js?v=58"></script>
+<script src="js/config.js?v=58"></script>
+<script src="js/crs.js?v=58"></script>
+<script src="js/gdb.js?v=58"></script>
+<script src="js/loaders.js?v=58"></script>
+<script src="js/app.js?v=58"></script>
+<script src="js/draw.js?v=58"></script>
+<script src="js/polygons.js?v=58"></script>
+<script src="js/topology.js?v=58"></script>
+<script src="js/report.js?v=58"></script>
+<script src="js/objtools.js?v=58"></script>
+<script src="js/measure.js?v=58"></script>
+<script src="js/table.js?v=58"></script>
+<script src="js/services.js?v=58"></script>
+<script src="js/print.js?v=58"></script>
+<script src="js/auth.js?v=58"></script>
 </body>
 </html>

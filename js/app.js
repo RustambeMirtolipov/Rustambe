@@ -2,6 +2,8 @@
 {
   const C = window.PORTAL;
   const $ = id => document.getElementById(id);
+  // Rang serverdan yoki fayldan keladi: faqat haqiqiy rang yozuvi o'tadi, qolgani standart rangga almashadi
+  const safeColor = (c, def = "#e0115f") => /^(#[0-9a-f]{3,8}|(rgb|hsl)a?\([\d\s.,%/]+\)|[a-z]{3,20})$/i.test(String(c ?? "")) ? String(c) : def;
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const PALETTE = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#16a5a5", "#f032e6", "#9a6324", "#808000", "#000075", "#d4a017", "#469990", "#a9a9a9", "#800000"];
   let uid = 0;
@@ -192,7 +194,7 @@
     const vis = it.layer.getVisible();
     const type = sec.radio ? "radio" : "checkbox";
     const vs = it.rec?.kind === "vector" && !it.children ? it.rec.style || {} : null;
-    const sw = it.color ? `<i class="swatch" style="border-color:${vs?.stroke || it.color};background:${rgba(vs?.fill || it.color, Math.max(0.15, vs?.op ?? 0.2))}"></i>` : "";
+    const sw = it.color ? `<i class="swatch" style="border-color:${safeColor(vs?.stroke || it.color)};background:${rgba(vs?.fill || it.color, Math.max(0.15, vs?.op ?? 0.2))}"></i>` : "";
     const kidKey = "kids:" + it.id;
     const A = window.GPAuth, ws = !!it.rec?.ws, onSrv = !ws && !!(it.rec?.remote || it.rec?.srv), priv = !!it.rec?.priv;
     const isPub = onSrv && !priv;
@@ -212,10 +214,10 @@
         <label class="h-chk"><input type="checkbox" ${admSt[it.adm].dash ? "checked" : ""} data-act="adash"> Uzuq chiziq</label>
         <button type="button" class="linkbtn" data-act="areset">Asl holi</button></div>` : ""}
       ${vs && !it.rec.ws ? `<div class="stylerow vstyle">
-        <label>Chegara <input type="color" value="${(vs.stroke || it.color).slice(0, 7)}" data-act="vs" data-k="stroke" aria-label="Chegara rangi"></label>
-        <label>Qalinlik <input type="range" min="0.5" max="8" step="0.5" value="${vs.width || 2}" data-act="vs" data-k="width" aria-label="Chegara qalinligi"><output>${vs.width || 2}</output></label>
-        <label>Zalivka <input type="color" value="${(vs.fill || it.color).slice(0, 7)}" data-act="vs" data-k="fill" aria-label="Zalivka rangi"></label>
-        <label>Zichlik <input type="range" min="0" max="1" step="0.05" value="${vs.op ?? 0.18}" data-act="vs" data-k="op" aria-label="Zalivka zichligi"><output>${Math.round((vs.op ?? 0.18) * 100)}%</output></label>
+        <label>Chegara <input type="color" value="${safeColor(vs.stroke || it.color).slice(0, 7)}" data-act="vs" data-k="stroke" aria-label="Chegara rangi"></label>
+        <label>Qalinlik <input type="range" min="0.5" max="8" step="0.5" value="${+vs.width || 2}" data-act="vs" data-k="width" aria-label="Chegara qalinligi"><output>${+vs.width || 2}</output></label>
+        <label>Zalivka <input type="color" value="${safeColor(vs.fill || it.color).slice(0, 7)}" data-act="vs" data-k="fill" aria-label="Zalivka rangi"></label>
+        <label>Zichlik <input type="range" min="0" max="1" step="0.05" value="${+(vs.op ?? 0.18)}" data-act="vs" data-k="op" aria-label="Zalivka zichligi"><output>${Math.round((vs.op ?? 0.18) * 100)}%</output></label>
         <button type="button" class="linkbtn" data-act="vsreset">Asl holi</button></div>` : ""}
       ${it.re ? `<div class="stylerow"><span>Tizim</span><button type="button" class="dd-btn light sm" data-act="recrs" title="Koordinata tizimini o'zgartirish">${esc(it.re.title)}</button></div>` : ""}
       <div class="opacity">Shaffoflik <input type="range" min="0" max="1" step="0.05" value="${it.layer.getOpacity()}" data-act="op" aria-label="Shaffoflik"></div></div>` : "";
@@ -1607,5 +1609,5 @@
     });
   });
 
-  window.geoportal = { rasUpdate, autoZone, lat, map, sections, toast, dialog, esc, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
+  window.geoportal = { rasUpdate, autoZone, lat, map, sections, toast, dialog, esc, safeColor, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
 }

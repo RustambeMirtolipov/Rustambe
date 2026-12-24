@@ -119,7 +119,7 @@
   async function exportXlsx() {
     const C = compute();
     try {
-      if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"); }
+      if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("lib/vendor/xlsx-0.20.3.full.min.js"); }
       const d = new Date(), date = d.toLocaleDateString("uz-UZ");
       const s1 = [["Yer hisoboti (yer toifalari bo'yicha)"], [`Sana: ${date}`], [], ["№", "Yer toifasi", "Obyektlar soni", "Maydon, m²", "Maydon, ga", "Ulushi, %"]]
         .concat(C.R.map((r, i) => [i + 1, TOIFA[i].name, r.n, +r.a.toFixed(2), +(r.a / 1e4).toFixed(4), C.total ? +(r.a / C.total * 100).toFixed(2) : 0]))

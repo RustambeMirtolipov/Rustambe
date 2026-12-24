@@ -174,12 +174,12 @@
     const info = infoFor(list);
     const allOn = list.length && list.every(f => checked.has(ol.util.getUid(f)));
     const rows = list.map(f => {
-      const id = ol.util.getUid(f), n = f.get("№"), col = f.get("__stroke") || f.get("__color") || "#e0115f", fcol = f.get("__fill") || f.get("__color") || "#e0115f", isOpen = open.has(String(n)), child = f.get(PARENT) != null, tf = tIdx(toifaOf(f, list));
+      const id = ol.util.getUid(f), n = f.get("№"), col = G.safeColor(f.get("__stroke") || f.get("__color")), fcol = G.safeColor(f.get("__fill") || f.get("__color")), nE = esc(n), isOpen = open.has(String(n)), child = f.get(PARENT) != null, tf = tIdx(toifaOf(f, list));
       let body = "";
       if (isOpen) {
         const v = vertices(f, info), ptsOpen = openPts.has(String(n));
         body = `<div class="pl-body"><table class="pl-t">
-          <tr><td>${child ? "Bino raqami" : "Poligon raqami"}</td><td>№${n}${child ? ` (№${f.get(PARENT)} ichida)` : ""}</td></tr>
+          <tr><td>${child ? "Bino raqami" : "Poligon raqami"}</td><td>№${nE}${child ? ` (№${esc(f.get(PARENT))} ichida)` : ""}</td></tr>
           <tr><td>Yer toifasi</td><td>${child ? esc(toifaOf(f, list) || "—") : `<button type="button" class="pl-tbtn" data-pact="toifa1" title="Yer toifasini tanlash">${tf >= 0 ? `<i style="background:${TOIFA[tf].color}"></i>` : ""}${esc(toifaOf(f, list) || "Tanlang…")}</button>`}</td></tr>
           <tr><td>Viloyat</td><td>${esc(f.get("Viloyat") ?? "aniqlanmoqda…")}</td></tr>
           <tr><td>Tuman</td><td>${esc(f.get("Tuman") ?? "aniqlanmoqda…")}</td></tr>
@@ -187,14 +187,14 @@
           <tr><td>Maydon</td><td>${esc(f.get("Maydon"))}</td></tr>${(() => { const b = bStat(f, list); return b && b.n ? `<tr><td>Binolar</td><td>${b.n} ta, ${fmtA(b.area)}</td></tr><tr><td>Qurilish zichligi</td><td>${b.pct.toFixed(1)} %</td></tr>` : ""; })()}
           <tr><td>Perimetr</td><td>${esc(f.get("Perimetr"))}</td></tr>
           <tr><td>Turi</td><td>${esc(f.get("Turi"))}</td></tr>${EXTRA.filter(k => f.get(k)).map(k => `<tr><td>${k}</td><td>${esc(f.get(k))}</td></tr>`).join("")}</table>
-          <div class="pl-pts-h ${ptsOpen ? "" : "collapsed"}" data-pact="pts" data-n="${n}" role="button" tabindex="0" aria-expanded="${ptsOpen}">${CARET}Burilish nuqtalari (${v.length}) <span>${esc(info.name)}</span></div>
+          <div class="pl-pts-h ${ptsOpen ? "" : "collapsed"}" data-pact="pts" data-n="${nE}" role="button" tabindex="0" aria-expanded="${ptsOpen}">${CARET}Burilish nuqtalari (${v.length}) <span>${esc(info.name)}</span></div>
           ${ptsOpen ? `<div class="scroll"><table class="pl-xy"><tr><th>№</th><th>X</th><th>Y</th></tr>${v.map((p, i) => `<tr><td>${i + 1}</td><td>${p.x.toFixed(2)}</td><td>${p.y.toFixed(2)}</td></tr>`).join("")}</table></div>` : ""}
         </div>`;
       }
-      return `<div class="pl-item ${isOpen ? "" : "collapsed"}${child ? " pl-child" : ""}" data-id="${id}" data-n="${n}" data-q="${esc(qText(f, list).toLowerCase())}" data-t="${tf}">
+      return `<div class="pl-item ${isOpen ? "" : "collapsed"}${child ? " pl-child" : ""}" data-id="${id}" data-n="${nE}" data-q="${esc(qText(f, list).toLowerCase())}" data-t="${tf}">
         <div class="pl-row">
-          <input type="checkbox" data-pact="chk" ${checked.has(id) ? "checked" : ""} aria-label="№${n} ni belgilash">
-          <button class="pl-open" data-pact="open" aria-expanded="${isOpen}">${CARET}<i class="swatch" style="border-color:${col};background:${D.rgba(fcol, Math.max(0.15, f.get("__fillOp") ?? 0.27))}"></i><b>№${n}</b>${tf >= 0 && !child ? `<em class="pl-tg" style="--tc:${TOIFA[tf].color}" title="${esc(TOIFA[tf].name)}">${tf + 1}</em>` : ""}<span>${esc(f.get("Maydon") || "")}</span></button>
+          <input type="checkbox" data-pact="chk" ${checked.has(id) ? "checked" : ""} aria-label="№${nE} ni belgilash">
+          <button class="pl-open" data-pact="open" aria-expanded="${isOpen}">${CARET}<i class="swatch" style="border-color:${col};background:${D.rgba(fcol, Math.max(0.15, f.get("__fillOp") ?? 0.27))}"></i><b>№${nE}</b>${tf >= 0 && !child ? `<em class="pl-tg" style="--tc:${TOIFA[tf].color}" title="${esc(TOIFA[tf].name)}">${tf + 1}</em>` : ""}<span>${esc(f.get("Maydon") || "")}</span></button>
           <div class="i-tools"><button data-pact="zoom" title="Poligonga yaqinlashish" aria-label="Yaqinlashish">${IZOOM}</button><button data-pact="del" title="O'chirish" aria-label="O'chirish">${IDEL}</button></div>
         </div>${body}</div>`;
     }).join("");
@@ -286,7 +286,7 @@
     if (!pop.hidden && popBtn === btn) return closePop();
     const all = polys(); popFs = all.some(f => checked.has(ol.util.getUid(f))) ? all.filter(f => checked.has(ol.util.getUid(f))) : all;
     if (!popFs.length) return;
-    const f0 = popFs[0], col = (f0.get("__stroke") || f0.get("__color") || "#e0115f").slice(0, 7), op = Math.round((f0.get("__fillOp") ?? 0.2) * 100);
+    const f0 = popFs[0], col = G.safeColor(f0.get("__stroke") || f0.get("__color")).slice(0, 7), op = Math.round((f0.get("__fillOp") ?? 0.2) * 100);
     pop.innerHTML = `<div class="pp-h">${popFs.length === all.length ? `Hammasi · ${popFs.length} ta` : `Belgilangan · ${popFs.length} ta`}<button type="button" data-pp="x" aria-label="Yopish" title="Yopish">×</button></div>
       <div class="pp-r"><label>Rang <input type="color" value="${col}" data-pp="col"></label><button type="button" data-pp="one" class="pp-ok">Qo'llash</button></div>
       <div class="pp-r"><button type="button" data-pp="rand">Tasodifiy</button><button type="button" data-pp="pal">Palitra</button></div>
@@ -351,7 +351,7 @@
         download(name + "_shp.zip", await zip.generateAsync({ type: "blob" }));
       }
       if (kind === "xlsx") {
-        if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"); }
+        if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("lib/vendor/xlsx-0.20.3.full.min.js"); }
         const wb = XLSX.utils.book_new();
         const sorted = [...fs].sort(cmp);
         const sum = [["№", "Viloyat", "Tuman", "MFY", "Burilish nuqtalari soni", "Maydon, m²", "Maydon, ga", "Perimetr, m", "Turi", "Yer toifasi", "Binolar soni", "Binolar maydoni, m²", "Qurilish zichligi, %", ...EXTRA]]

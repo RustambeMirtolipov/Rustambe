@@ -30,25 +30,18 @@
     try { return new TextDecoder("utf-8", { fatal: true }).decode(u); } catch {}
     try { return new TextDecoder("ibm866").decode(u); } catch { return String.fromCharCode(...u); }
   };
-  // RAR: UnRAR (WebAssembly) kerak bo'lganda yuklanadi — lib/unrar
-  let unrarP = null;
-  const loadUnrar = () => unrarP || (unrarP = (async () => {
-    if (!window.Unrar) await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "lib/unrar/unrar.js"; sc.onload = ok; sc.onerror = () => no(new Error("RAR moduli yuklanmadi")); document.head.appendChild(sc); });
-    const r = await fetch("lib/unrar/unrar.wasm"); if (!r.ok) throw new Error("RAR moduli (wasm) yuklanmadi");
-    return r.arrayBuffer();
-  })().catch(e => { unrarP = null; throw e; }));
+  // RAR: UnRAR (WebAssembly) alohida worker'da ochiladi — lib/unrar/worker.js
   async function rarEntries(f) {
-    const wasmBinary = await loadUnrar();
     const data = await (f.file ? (await f.file()).arrayBuffer() : f.arrayBuffer());
-    const ex = await window.Unrar.createExtractorFromData({ wasmBinary: wasmBinary.slice(0), data });
-    const { files } = ex.extract();
-    const out = [];
-    for (const it of files) {
-      const h = it.fileHeader;
-      if (h.flags.directory) continue;
-      out.push({ name: h.name.replace(/\\/g, "/"), file: async () => new Blob([it.extraction]) });
-    }
-    return out;
+    const w = new Worker("lib/unrar/worker.js");
+    try {
+      const files = await new Promise((ok, no) => {
+        w.onmessage = e => e.data.error ? no(new Error(e.data.error)) : ok(e.data.files);
+        w.onerror = e => no(new Error("RAR moduli yuklanmadi: " + (e.message || "")));
+        w.postMessage(data, [data]);
+      });
+      return files.map(x => ({ name: x.name, file: async () => x.blob }));
+    } finally { w.terminate(); }
   }
 
   // Fayllar ro'yxatini (zip ichidagilar bilan, ichma-ich zip va papkalar ham) yagona ko'rinishga keltirish
@@ -275,7 +268,7 @@
 
   /* ---------- DXF (AutoCAD) ---------- */
   let dxfLoading;
-  const needDxf = () => window.DxfParser ? Promise.resolve() : dxfLoading || (dxfLoading = loadJs("https://cdn.jsdelivr.net/npm/dxf-parser@1.1.2/dist/dxf-parser.js"));
+  const needDxf = () => window.DxfParser ? Promise.resolve() : dxfLoading || (dxfLoading = loadJs("lib/vendor/dxf-parser-1.1.2.js"));
   function decodeText(buf) {
     try { return new TextDecoder("utf-8", { fatal: true }).decode(buf); }
     catch { return new TextDecoder("windows-1251").decode(buf); }
@@ -455,7 +448,7 @@
 
   /* ---------- TXT / CSV / Excel: nuqtalar (No, X, Y, H) ---------- */
   let xlsxLoading;
-  const needXlsx = () => window.XLSX ? Promise.resolve() : xlsxLoading || (xlsxLoading = loadJs("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"));
+  const needXlsx = () => window.XLSX ? Promise.resolve() : xlsxLoading || (xlsxLoading = loadJs("lib/vendor/xlsx-0.20.3.full.min.js"));
   function loadJs(src) {
     return new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error("modul yuklanmadi: " + src)); document.head.appendChild(s); });
   }
