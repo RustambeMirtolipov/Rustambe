@@ -283,8 +283,9 @@
     for (const it of sec.items) {
       if (mem && !mem.has(it.id)) continue;
       it.layer.setVisible(on);
-      if (it.children) it.children.forEach(c => c.layer.setVisible(on));
-      if (it.rec) { it.rec.vis = on; if (it.children) it.rec.hidden = on ? [] : it.children.map(c => c.key); saveRec(it.rec); }
+      // Guruh o'chirilganda ichki qatlamlar holati saqlanadi (faqat ota qatlam yashiriladi); yoqilganda hammasi o'chiq bo'lsa — hammasi yoqiladi
+      if (it.children && on && !it.children.some(c => c.layer.getVisible())) it.children.forEach(c => c.layer.setVisible(true));
+      if (it.rec) { it.rec.vis = on; if (it.children) it.rec.hidden = it.children.filter(c => !c.layer.getVisible()).map(c => c.key); saveRec(it.rec); }
     }
     render();
   }
@@ -390,6 +391,8 @@
       else {
         it.layer.setVisible(t.checked);
         const { parent } = findItem(row.dataset.sec, +row.dataset.id || row.dataset.id);
+        // Ichki qatlamli (bo'lingan) qatlam yoqilsa — ichki qatlamlar hammasi o'chiq qolib ketgan bo'lsa, hammasi yoqiladi
+        if (t.checked && it.children && !it.children.some(c => c.layer.getVisible())) { it.children.forEach(c => c.layer.setVisible(true)); if (it.rec) it.rec.hidden = []; render(); }
         if (it.rec) { it.rec.vis = t.checked; saveRec(it.rec); }
         else if (parent?.rec) { parent.rec.hidden = parent.children.filter(c => !c.layer.getVisible()).map(c => c.key); saveRec(parent.rec); }
       }
@@ -1000,7 +1003,8 @@
       const head = `${rec.fmt ? rec.fmt + " · " : ""}${rec.title}`;
       if (rec.field) {
         const vals = [...new Set(feats.map(f => f.get(rec.field)))].sort((a, b) => String(a).localeCompare(String(b), "uz", { numeric: true }));
-        const hidden = new Set(rec.hidden || []);
+        let hidden = new Set(rec.hidden || []);
+        if (rec.vis !== false && vals.every(v => hidden.has(String(v)))) hidden = new Set(); // yoqilgan, lekin hamma ichki qatlam o'chiq — hammasi ko'rsatiladi
         const children = vals.map((v, i) => {
           const col = PALETTE[i % PALETTE.length];
           const fs = feats.filter(f => f.get(rec.field) === v);
@@ -1113,7 +1117,10 @@
         const vals = fs.slice(0, 300).map(f => f.properties?.[k]).filter(v => v != null && v !== "").map(v => String(v).trim());
         if (vals.length >= 3) {
           const pin = vals.filter(v => /^[3-6]\d{13}$/.test(v)).length, pas = vals.filter(v => /^[A-ZА-Я]{2}\s?\d{7}$/i.test(v)).length;
+          // F.I.Sh.: "...OVICH", "...O'G'LI", "...QIZI", "...ВИЧ", "...ВНА" bilan tugaydigan 3 so'zli qiymatlar
+          const fio = vals.filter(v => /^\S+\s+\S+\s+.*(o.?g.?li|qizi|ovich|evich|ovna|evna|вич|вна|угли|ўғли|қизи|кизи)$/i.test(v)).length;
           if (pin / vals.length > 0.5) why = "JShShIR (qiymatidan)"; else if (pas / vals.length > 0.5) why = "pasport (qiymatidan)";
+          else if (fio / vals.length > 0.2) why = "F.I.Sh. (qiymatidan)";
         }
       }
       if (why) out.push({ k, why });
