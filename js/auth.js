@@ -36,11 +36,19 @@
     const items = [];
     if (role() === "admin") items.push({ value: "users", label: "Foydalanuvchilar va rollar", group: `${user.email} · ${ROLES[role()]}` });
     items.push({ value: "reload", label: "Umumiy qatlamlarni yangilash", group: role() === "admin" ? undefined : `${user.email} · ${ROLES[role()]}` });
+    if (canEdit()) items.push({ value: "pcloc", label: PC.isLocal() ? "☑ Server shu kompyuterda" : "☐ Server shu kompyuterda" });
+    if (role() === "admin" && PC.on()) items.push({ value: "pcmig", label: "Eski fayllarni kompyuter-serverga ko'chirish" });
     items.push({ value: "pass", label: "Parolni o'zgartirish" });
     items.push({ value: "out", label: "Chiqish" });
     G.openDd(btn, items, null, v => {
       if (v === "users") openUsers();
       if (v === "reload") { dropRemote(); loadRemote(true); }
+      if (v === "pcmig") migrate();
+      if (v === "pcloc") PC.setLocal(!PC.isLocal()).then(done => {
+        if (!done) return G.toast("Bu kompyuterda R-Portal server topilmadi. Avval dasturni ishga tushiring; brauzer ruxsat so'rasa, ruxsat bering.", true);
+        G.toast(PC.isLocal() ? "Shu kompyuterdagi serverga ulandi." : "Uzildi: server endi internet manzili orqali ishlatiladi.");
+        dropRemote(); loadRemote(true).then(syncAllLocal);
+      });
       if (v === "pass") newPassword();
       if (v === "out") sb.auth.signOut();
     });
@@ -163,39 +171,58 @@
   let migrated = true; // 002_sync.sql ishga tushirilganmi
   const noMig = e => /private|workspace|column|relation/i.test(e?.message || "") && (migrated = false, true);
 
+  const PC = window.GPPC;
+  // Faylni omborga yozish: kompyuter-server ulangan bo'lsa — unga (hajm chegarasiz), aks holda Supabase'ga
+  async function putFile(blob, ext, type, data, what) {
+    if (PC.on()) {
+      if (!await PC.online()) throw new Error("server kompyuteri o'chiq yoki internetga ulanmagan");
+      data.pc = `${user.id}/${crypto.randomUUID()}.${ext}`;
+      await PC.put(data.pc, blob);
+      return null;
+    }
+    if (blob.size > MAXF) throw new Error(`${what} ${(blob.size / 1048576).toFixed(0)} MB — bepul tarifda bitta fayl 50 MB gacha`);
+    const file = `${user.id}/${crypto.randomUUID()}.${ext}`;
+    const { error } = await sb.storage.from("rasters").upload(file, blob, { contentType: type });
+    if (error) throw error;
+    return file;
+  }
+  const dropFile = (file, pc) => { if (file) sb.storage.from("rasters").remove([file]); if (pc) PC.del(pc).catch(e => console.error(e)); };
+  // Piramidasiz katta surat: boshqalarda tez ochilishi uchun kichraytirilgan ko'rinishi ham serverga qo'yiladi
+  async function pushPv(rec, pc) {
+    const b = await G.linkPreview(rec);
+    if (b) await PC.putPv(pc, b);
+  }
+
   // Qatlamni serverga yozish. priv=true — faqat egasi ko'radi (boshqa qurilmalari uchun)
   async function upload(rec, priv) {
     const { blob, gjz, orig, pid, remote, srv, vis, op, priv: _p, ...data } = rec;
     data.canRe = false;
     let file = null;
-    if (rec.kind === "raster") {
-      if (blob.size > MAXF) throw new Error(`rastr ${(blob.size / 1048576).toFixed(0)} MB — bepul tarifda bitta fayl 50 MB gacha`);
-      file = `${user.id}/${crypto.randomUUID()}.${rec.cog ? "tif" : "png"}`;
-      const { error } = await sb.storage.from("rasters").upload(file, blob, { contentType: rec.cog ? "image/tiff" : "image/png" });
-      if (error) throw error;
+    if (rec.link) {
+      // Kompyuterdagi papka: nusxa olinmaydi, server faylni o'sha papkaning o'zidan beradi
+      delete data.link; data.pc = G.linkName(rec);
+    } else if (rec.kind === "raster") {
+      file = await putFile(blob, rec.cog ? "tif" : "png", rec.cog ? "image/tiff" : "image/png", data, "rastr");
     } else if (rec.kind === "vector" && gjz) {
       // Katta qatlam brauzerda allaqachon siqilgan — shu fayl o'zi yuboriladi
-      if (gjz.size > MAXF) throw new Error(`qatlam siqilgandan keyin ham ${(gjz.size / 1048576).toFixed(0)} MB — bepul tarifda bitta fayl 50 MB gacha. Qatlamni bo'lib yuklang.`);
-      file = `${user.id}/${crypto.randomUUID()}.${rec.lite ? "rpl" : "geojson"}.gz`;
-      const { error } = await sb.storage.from("rasters").upload(file, gjz, { contentType: "application/gzip" });
-      if (error) throw error;
+      file = await putFile(gjz, (rec.lite ? "rpl" : "geojson") + ".gz", "application/gzip", data, "qatlam siqilgandan keyin ham");
       delete data.gj; data.gjFile = true;
     } else if (rec.kind === "vector" && data.gj) {
-      // Katta vektor qatlam (masalan, 150 ming poligon) jadval qatoriga sig'maydi — siqilgan fayl qilib omborga yoziladi
+      // Katta vektor qatlam (masalan, 150 ming poligon) jadval qatoriga sig'maydi — siqilgan fayl qilib omborga yoziladi.
+      // Kompyuter-server ulangan bo'lsa, kichigi ham o'sha yerda saqlanadi.
       const json = typeof data.gj === "string" ? data.gj : JSON.stringify(data.gj, (k, v) => typeof v === "number" && !Number.isInteger(v) ? Math.round(v * 1e8) / 1e8 : v); // 1e-8° ≈ 1 mm
-      if (json.length > BIGV) {
+      if (json.length > BIGV || PC.on()) {
         const gz = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
-        if (gz.size > MAXF) throw new Error(`qatlam siqilgandan keyin ham ${(gz.size / 1048576).toFixed(0)} MB — bepul tarifda bitta fayl 50 MB gacha. Qatlamni bo'lib yuklang.`);
-        file = `${user.id}/${crypto.randomUUID()}.geojson.gz`;
-        const { error } = await sb.storage.from("rasters").upload(file, gz, { contentType: "application/gzip" });
-        if (error) throw error;
+        file = await putFile(gz, "geojson.gz", "application/gzip", data, "qatlam siqilgandan keyin ham");
         delete data.gj; data.gjFile = true;
+        if (json.length <= BIGV) data.small = true;
       }
     }
     const row = { sec: rec.sec, name: rec.name, kind: rec.kind, data, file, author: name() };
     if (priv) row.private = true;
     const { data: r, error } = await sb.from("layers").insert(row).select("id").single();
-    if (error) { if (file) sb.storage.from("rasters").remove([file]); throw error; }
+    if (error) { dropFile(file, rec.link ? null : data.pc); throw error; }
+    if (data.pc && rec.kind === "raster") await pushPv(rec, data.pc).catch(e => console.error(rec.name, e)); // ko'rinishsiz ham ishlaydi, faqat sekinroq
     return r.id;
   }
 
@@ -213,7 +240,7 @@
   // Yangi yuklangan qatlam: kirgan va ruxsati bor foydalanuvchida shaxsiy nusxa serverga
   async function autoSync(rec) {
     if (!sb || !user || !canEdit() || !migrated || rec.srv || rec.remote || rec.link) return false;
-    if (rec.kind === "raster" && rec.blob?.size > MAXF) {
+    if (!PC.on() && rec.kind === "raster" && rec.blob?.size > MAXF) {
       G.toast(`<b>${esc(rec.name)}</b> ${(rec.blob.size / 1048576).toFixed(0)} MB — 50 MB dan katta, faqat shu qurilmada saqlandi.`, true);
       return false;
     }
@@ -223,10 +250,11 @@
   }
 
   async function remove(id) {
-    const { data: row } = await sb.from("layers").select("file").eq("id", id).maybeSingle();
+    const { data: row } = await sb.from("layers").select("file,pc:data->>pc").eq("id", id).maybeSingle();
     const { error } = await sb.from("layers").delete().eq("id", id);
     if (error) throw error;
     if (row?.file) await sb.storage.from("rasters").remove([row.file]);
+    if (row?.pc && PC.on()) await PC.del(row.pc).catch(e => console.error(e)); // qatlam o'chdi; fayl serverda savatga ko'chadi
   }
 
   function dropRemote() {
@@ -248,6 +276,7 @@
     urlCache.set(file, { url: data.signedUrl, exp: Date.now() + 5 * 3600e3 });
     return data.signedUrl;
   }
+  async function sbGet(file) { const { data, error } = await sb.storage.from("rasters").download(file); if (error) throw error; return data; }
   async function loadRemote(force) {
     // Hamma (mehmon ham) umumiy qatlamlarni ko'radi — qaysilari ekanini server (RLS) hal qiladi
     if (!sb || (remoteLoaded && !force)) return;
@@ -257,38 +286,44 @@
     const { data, error } = q;
     if (error) return G.toast("Server qatlamlari yuklanmadi: " + esc(error.message), true);
     const localIt = new Map(G.sections.flatMap(s => s.items.filter(i => i.rec?.srv && !i.rec.remote).map(i => [i.rec.srv, i])));
-    let n = 0, m = 0; const big = [];
+    let n = 0, m = 0, off = 0; const big = [];
+    const pcUp = data.some(r => r.data?.pc) && await PC.online(true);
     for (const row of data) {
       const li = localIt.get(row.id);
       if (li) { if (li.rec.priv !== !!row.private) { li.rec.priv = !!row.private; G.saveRec(li.rec); } continue; }
       const sec = G.sections.find(s => s.id === row.sec && s.upload);
       if (!sec) continue;
+      // Fayli kompyuter-serverda; u o'chiq bo'lsa Supabase'dagi eski nusxasi (agar bor bo'lsa) ishlatiladi
+      const pc = pcUp && row.data?.pc;
+      if (row.data?.pc && !pc && !row.file) { off++; continue; }
       try {
         const rec = { ...row.data, pid: "srv_" + row.id, srv: row.id, remote: true, priv: !!row.private, author: row.author, vis: true, op: 1, canRe: false };
         if (row.kind === "raster") {
           // Rastr sahifa ochilganda yuklab olinmaydi (xotira to'lib qolmasin) — faqat xaritada ko'rinishi kerak bo'lganda
           rec.file = row.file;
-          rec.getUrl = () => signedUrl(row.file);
-          rec.getBlob = async () => { const { data: b, error: e2 } = await sb.storage.from("rasters").download(row.file); if (e2) throw e2; return b; };
+          rec.getUrl = () => pc ? PC.url(pc) : signedUrl(row.file);
+          rec.getBlob = () => pc ? PC.get(pc) : sbGet(row.file);
+          if (pc) rec.getPv = () => PC.pv(pc);
         }
-        if (row.kind === "vector" && row.file && !rec.gj) { big.push({ row, rec, sec }); continue; }
+        if (row.kind === "vector" && (row.file || pc) && !rec.gj) { big.push({ row, rec, sec, pc }); continue; }
         sec.items.push(G.buildItem(rec, sec)); row.private ? m++ : n++;
       } catch (e) { console.error(row.name, e); }
     }
     G.render();
     // Katta vektor qatlamlar (siqilgan fayl) — ro'yxat chiqqandan keyin, birma-bir
     (async () => {
-      for (const { row, rec, sec } of big) {
+      for (const { row, rec, sec, pc } of big) {
         try {
-          const { data: b, error: e2 } = await sb.storage.from("rasters").download(row.file); if (e2) throw e2;
-          const lt = rec.lite ? await LITE.unpack(b) : LITE.canFull(rec) && await LITE.fromGeojsonGz(b);
+          const b = pc ? await PC.get(pc) : await sbGet(row.file);
+          const lt = rec.lite ? await LITE.unpack(b) : !rec.small && LITE.canFull(rec) && await LITE.fromGeojsonGz(b);
           if (!lt) rec.gj = JSON.parse(await new Response(b.stream().pipeThrough(new DecompressionStream("gzip"))).text());
           if (!remoteLoaded) return;
-          sec.items.push(G.buildItem(rec, sec, lt)); rec.gj = null; G.render(); // geometriya endi faqat xaritada
+          sec.items.push(G.buildItem(rec, sec, lt)); if (!rec.small) rec.gj = null; G.render(); // geometriya endi faqat xaritada
         } catch (e) { console.error(row.name, e); G.toast(`<b>${esc(row.name)}</b> serverdan olinmadi: ${esc(e.message || e)}`, true); }
       }
     })();
-    if (n || m) G.toast(`Serverdan yuklandi: ${[m && m + " ta shaxsiy", n && n + " ta umumiy"].filter(Boolean).join(", ")} qatlam`);
+    if (off) G.toast(`${off} ta qatlam hozir ko'rinmaydi: ma'lumot saqlanadigan server kompyuteri o'chiq yoki internetga ulanmagan.`, true);
+    else if (n || m) G.toast(`Serverdan yuklandi: ${[m && m + " ta shaxsiy", n && n + " ta umumiy"].filter(Boolean).join(", ")} qatlam`);
   }
 
   /* ---------- Chizmalar va poligonlar: barcha qurilmalarda bir xil ---------- */
@@ -398,18 +433,71 @@
     if (sweeping || !migrated) return;
     sweeping = true;
     const todo = G.sections.flatMap(s => s.items.filter(i => i.rec && !i.rec.srv && !i.rec.remote && !i.rec.ws && !i.rec.link));
+    if (PC.on() && !await PC.online(true)) { sweeping = false; if (todo.length) G.toast(`${todo.length} ta qatlam hali serverga yozilmadi: server kompyuteri o'chiq. Yoqilgach o'zi yoziladi.`, true); return; }
     let ok = 0; const big = [];
     for (const it of todo) {
-      if (it.rec.kind === "raster" && it.rec.blob?.size > MAXF) { big.push(it.rec.name); continue; }
+      if (!PC.on() && it.rec.kind === "raster" && it.rec.blob?.size > MAXF) { big.push(it.rec.name); continue; }
       if (await autoSync(it.rec)) { ok++; G.saveRec(it.rec); }
     }
+    const lk = await syncLinks().catch(e => { console.error(e); G.toast("Ulangan papkalar serverga chiqarilmadi: " + esc(e.message || e), true); return 0; });
+    ok += lk;
     sweeping = false;
     if (ok) G.render();
     if (ok || big.length) G.toast([ok && `${ok} ta qatlam serverga chiqarildi — endi hamma ko'radi`,
       big.length && `50 MB dan katta, serverga sig'madi (faqat shu kompyuterda): ${big.map(esc).join(", ")}`].filter(Boolean).join("<br>"), !!big.length);
   }
 
-  window.GPAuth = { canEdit, canView, share, remove, autoSync, name, role };
+  // Papkadan ulangan ortofotolar: papka serverga ham ulangan bo'lsa, boshqalarga ham ko'rsatiladi (nusxa olinmaydi)
+  async function syncLinks() {
+    if (!PC.on()) return 0;
+    const its = G.sections.flatMap(s => s.items.filter(i => i.rec?.link && !i.rec.srv && !i.rec.remote));
+    if (!its.length) return 0;
+    const roots = new Set(await PC.roots()), miss = new Set();
+    let ok = 0, wait = 0, i = 0; const bad = [];
+    for (const it of its) {
+      const nm = G.linkName(it.rec), dir = nm?.slice(1).split("/")[0];
+      if (!nm) continue;
+      if (!roots.has(dir)) { miss.add(dir); continue; }
+      if (!await G.linkReady(it.rec)) { wait++; continue; }
+      G.toast(`Ortofotolar serverga ulanmoqda: ${++i} — <b>${esc(it.rec.name)}</b>`);
+      try { it.rec.srv = await upload(it.rec, false); it.rec.priv = false; it.rec.author = name(); await G.saveRec(it.rec); ok++; }
+      catch (e) { console.error(e); bad.push(`${it.rec.name}: ${e.message || e}`); if (e.net) break; }
+    }
+    if (miss.size) G.toast(`Boshqalarga ko'rinmaydigan papka: ${[...miss].map(esc).join(", ")}. Server dasturining sozlamasiga shu papkani qo'shing.`, true);
+    if (wait) G.toast(`${wait} ta ortofoto uchun papkaga ruxsat kerak — xaritadagi ruxsat tugmasini bosing.`, true);
+    if (bad.length) G.toast(`Serverga ulanmadi: ${bad.length} ta<br>${bad.slice(0, 5).map(esc).join("<br>")}`, true);
+    return ok;
+  }
+
+  // Supabase'dagi eski fayllarni kompyuter-serverga nusxalash. Supabase'dagi asli o'chirilmaydi.
+  async function migrate() {
+    if (!await PC.online(true)) return G.toast("Server kompyuteri o'chiq yoki internetga ulanmagan.", true);
+    const { data, error } = await sb.from("layers").select("id,name,data,file").not("file", "is", null).order("created_at");
+    if (error) return G.toast("Ro'yxat olinmadi: " + esc(error.message), true);
+    const todo = data.filter(r => !r.data?.pc);
+    if (!todo.length) return G.toast("Hamma fayl allaqachon kompyuter-serverda.");
+    if (!await G.dialog({ title: "Fayllarni ko'chirish", text: `${todo.length} ta fayl kompyuter-serverga nusxalanadi. Supabase'dagi asli o'chirilmaydi. Tugaguncha sahifani yopmang; to'xtab qolsa, qayta bossangiz qolganidan davom etadi.`, ok: "Boshlash" })) return;
+    const local = new Map(G.sections.flatMap(s => s.items.filter(i => i.rec?.srv && !i.rec.remote).map(i => [i.rec.srv, i.rec])));
+    let ok = 0; const bad = [];
+    for (const [i, row] of todo.entries()) {
+      G.toast(`Ko'chirilmoqda: ${i + 1}/${todo.length} — <b>${esc(row.name)}</b>`);
+      const pc = `${user.id}/${crypto.randomUUID()}.${row.file.split("/").pop().split(".").slice(1).join(".")}`;
+      try {
+        // Shu brauzerda nusxasi bo'lsa, Supabase'dan qayta yuklab olinmaydi (oylik trafik chegarasi)
+        const l = local.get(row.id);
+        const blob = (row.data.kind === "raster" ? l?.blob : null) || await sbGet(row.file);
+        await PC.put(pc, blob);
+        const { data: u, error: e2 } = await sb.from("layers").update({ data: { ...row.data, pc } }).eq("id", row.id).select("id");
+        if (e2 || !u?.length) { PC.del(pc).catch(() => {}); throw e2 || new Error("yozuv yangilanmadi (ruxsat yo'q)"); }
+        if (row.data.kind === "raster") await pushPv({ ...row.data, blob }, pc).catch(e => console.error(e));
+        ok++;
+      } catch (e) { console.error(row.name, e); bad.push(`${row.name}: ${e.message || e}`); if (e.net) break; }
+    }
+    G.toast(`<b>${ok}/${todo.length}</b> ta fayl kompyuter-serverga ko'chirildi.${bad.length ? `<br>Ko'chmadi (${bad.length}):<br>${bad.slice(0, 6).map(esc).join("<br>")}` : ""}`, true);
+    if (ok) { dropRemote(); loadRemote(true); }
+  }
+
+  window.GPAuth = { syncAll: () => { if (user && canEdit()) return syncAllLocal(); }, canEdit, canView, share, remove, autoSync, name, role };
 
   paintDraw();
   if (cfg.url && cfg.key) {
@@ -420,6 +508,7 @@
         if (ev === "TOKEN_REFRESHED" || ev === "USER_UPDATED") return;
         setTimeout(() => onSession(session), 0); // SDK ichida await qilmaslik kerak
       });
+      PC.setToken(async () => (await sb.auth.getSession()).data.session?.access_token || null);
       paintBtn();
     }).catch(e => { console.error(e); G.toast("Server kutubxonasi yuklanmadi: " + esc(e.message), true); });
   }

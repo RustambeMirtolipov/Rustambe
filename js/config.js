@@ -14,6 +14,10 @@ window.PORTAL = {
 
   supabase: { url: "https://bdnsgvkadgqteklaswwx.supabase.co", key: "sb_publishable_X5lOP69cu6Uw_RoEs2QeQA__4PNgzW3" },
 
+  // Kompyuter-server (server-pc/): fayllar portal egasining kompyuterida saqlanadi, ro'yxat va kirish Supabase'da qoladi.
+  // Server oynasida chiqqan "INTERNET MANZILI" shu yerga yoziladi. Bo'sh — fayllar avvalgidek Supabase'ga yoziladi.
+  pc: { url: "" },
+
   // Fon (asos) xaritalar. Bir vaqtda bittasi yoqiladi.
   // Eslatma: Google plitalarini ochiq saytda ishlatish uchun Google Maps Platform litsenziyasi kerak.
   basemaps: [

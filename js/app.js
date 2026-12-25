@@ -853,11 +853,28 @@
     }
     return cv;
   }
+  // Boshqa kompyuterlar uchun kichraytirilgan ko'rinish; kerak bo'lmasa (piramidasi bor yoki kichik) null
+  async function linkPreview(rec) {
+    if (rec.kind !== "raster" || !(rec.cog || rec.decode === "tif")) return null;
+    const f = rec.link ? await linkFile(rec) : rec.blob; if (!f) return null;
+    const tiff = await GeoTIFF.fromBlob(f), img = await tiff.getImage(), W = img.getWidth(), H = img.getHeight();
+    if (rec.cog && (Math.max(W, H) <= PV_PX || await tiff.getImageCount().catch(() => 1) > 1)) return null;
+    const s = Math.min(1, PV_PX / Math.max(W, H));
+    await pvSlot();
+    try { return await cvBlob(await readRGBA(img, [0, 0, W, H], Math.max(1, Math.round(W * s)), Math.max(1, Math.round(H * s)))); } finally { pvFree(); }
+  }
+  // Ulangan faylning serverdagi nomi: @papka/ichki/yo'l.tif
+  const linkName = rec => { const h = dirs.get(rec.link?.dir); return h ? `@${h.name}/${rec.link.path}` : null; };
+  const linkReady = async rec => { try { return (await dirs.get(rec.link.dir)?.queryPermission({ mode: "read" })) === "granted"; } catch { return false; } };
   const cvBlob = cv => new Promise(ok => cv.toBlob(ok, "image/webp", 0.88));
   async function pvOpen(it, img, code) {
     const L = it.lazy, rec = it.rec, W = img.getWidth(), H = img.getHeight();
     const key = pvKey(rec);
     let blob = pvCache.get(key);
+    if (!blob && rec.getPv) { // kompyuter-serverda tayyor ko'rinish bor — butun fayl yuklab olinmaydi
+      blob = await rec.getPv().catch(e => (console.error(e), null));
+      if (blob) { pvCache.set(key, blob); if (pvCache.size > 60) pvCache.delete(pvCache.keys().next().value); }
+    }
     if (!blob) {
       await pvSlot();
       try {
@@ -922,6 +939,8 @@
         if (rec.decode === "tif") { real = await pvOpen(it, await (await GeoTIFF.fromBlob(lf)).getImage(), code); if (!real) return; }
         else { url = URL.createObjectURL(lf); it.urls.push(url); }
         if (!real) real = new ol.layer.Image({ zIndex: 10, source: new ol.source.ImageStatic({ url, imageExtent: rec.extent, projection: code, interpolate: true }) });
+      } else if (rec.decode === "tif" && rec.getUrl) {
+        real = await pvOpen(it, await (await GeoTIFF.fromUrl(await rec.getUrl())).getImage(), code); if (!real) return;
       } else if (rec.cog) {
         const src = lf ? { blob: lf } : rec.blob ? { blob: rec.blob } : { url: await rec.getUrl() };
         // Piramidasiz (overview yo'q) katta GeoTIFF: OL to'liq aniqlikdagi plitkalarni o'qishga urinib, hech narsa chizmay qoladi.
@@ -977,6 +996,7 @@
     for (const h of dirs.values()) { try { if ((await h.queryPermission({ mode: "read" })) !== "granted") await h.requestPermission({ mode: "read" }); } catch (e) { console.error(e); } }
     lazyR.forEach(i => { if (i.lazy) i.lazy.needPerm = false; });
     permHint(); rasUpdate();
+    window.GPAuth?.syncAll?.();
   }
   async function walkDir(h, path, out) {
     for await (const [name, ent] of h.entries()) {
@@ -1007,6 +1027,7 @@
       r.link = { dir: pid, path: r.path };
       try { const a = await addResult(r, sec); if (a) ok.push(a); } catch (e) { console.error(e); notes.push(`${r.name}: ${e.message || e}`); }
     }
+    window.GPAuth?.syncAll?.(); // kompyuter-server ulangan bo'lsa, boshqalarga ham ko'rsatiladi
     if (skip.length) notes.push(`Shu papkadan avval ulangan (o'tkazib yuborildi): ${skip.length} ta`);
     toast(`<b>"${esc(h.name)}"</b> papkasidan ${ok.length} ta ortofoto ulandi — fayllar yuklanmadi, diskdan o'qiladi (faqat shu kompyuterda ko'rinadi). Bir xil nomli server/brauzer nusxasi bu kompyuterda chizilmaydi, o'chirilmaydi.${notes.length ? "<br>" + notes.map(esc).join("<br>") : ""}`, !ok.length && !skip.length);
   }
@@ -1712,5 +1733,5 @@
     });
   });
 
-  window.geoportal = { rasUpdate, autoZone, lat, map, sections, toast, dialog, esc, safeColor, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
+  window.geoportal = { rasUpdate, linkName, linkReady, linkPreview, autoZone, lat, map, sections, toast, dialog, esc, safeColor, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
 }
