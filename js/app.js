@@ -364,8 +364,10 @@
     try {
       const reg = CRS.register(code);
       const nr = { ...rec, code: reg.code, title: reg.title, crsText: reg.code };
-      if (rec.kind === "vector") nr.gj = CRS.geojsonToWgs(JSON.parse(JSON.stringify(rec.orig)), reg.code);
-      const ni = buildItem(nr, sec);
+      const lt = rec.lite && it.lt.reproject(rec.code.startsWith("CUSTOM") ? CRS.register(rec.crsText).code : rec.code, reg.code);
+      if (lt) nr.gjz = await lt.pack();
+      else if (rec.kind === "vector") nr.gj = CRS.geojsonToWgs(JSON.parse(JSON.stringify(rec.orig)), reg.code);
+      const ni = buildItem(nr, sec, lt);
       map.removeLayer(it.layer); (it.urls || []).forEach(u => URL.revokeObjectURL(u));
       sec.items.splice(idx, 1, ni); opened.add(ni.id); render();
       await saveRec(nr);
@@ -592,7 +594,7 @@
 
   async function resolveCrs(r, sec) {
     const isVec = r.kind === "vector";
-    const fields = isVec && sec.split === true && r.geojson.features.length ? splitFields(r.geojson.features) : null;
+    const fields = isVec && !r.lt && sec.split === true && r.geojson.features.length ? splitFields(r.geojson.features) : null;
     let prjInfo = null, warn = [];
     if (r.prj) { try { r.crsText = r.prj; prjInfo = CRS.register(r.prj); warn = prjInfo.warn; if (r.crsTitle) prjInfo.title = r.crsTitle; } catch (e) { warn.push(".prj o'qilmadi: " + e.message); } }
     if (!prjInfo && r.epsg && proj4.defs(r.epsg)) prjInfo = { code: r.epsg, title: r.epsg === "EPSG:4326" ? "WGS-84 (gradus)" : r.epsg, warn: [] };
@@ -602,7 +604,7 @@
     // .prj yo'q: koordinatalarga qarab tizim va zonani aniqlaymiz
     if (!prjInfo && isVec) r.sample = CRS.sampleOf(r.geojson) || r.sample;
     const det = prjInfo ? null : CRS.detect(r.sample?.[0], r.sample?.[1]);
-    if (det?.swap && isVec) { CRS.swapXY(r.geojson); r.sample = [r.sample[1], r.sample[0]]; warn.push("X va Y o'rni almashtirildi"); }
+    if (det?.swap && isVec) { CRS.swapXY(r.geojson); r.lt?.swapXY(); r.sample = [r.sample[1], r.sample[0]]; warn.push("X va Y o'rni almashtirildi"); }
     if (det?.kind === "plain" && !fields) {
       const pick = await autoZoneChecked(r);
       if (pick?.by === "surat") {
@@ -648,7 +650,9 @@
     const fill = new ol.style.Fill({ color: rgba(st.fill || color, st.op ?? 0.18) });
     const base = new ol.style.Style({ stroke, fill, image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: sc }), stroke: new ol.style.Stroke({ color: "#fff", width: 1.5 }) }) });
     const txt = new ol.style.Style({ stroke, fill });
+    const far = new ol.style.Style({ fill: new ol.style.Fill({ color: rgba(sc, 0.7) }), image: new ol.style.Circle({ radius: 2, fill: new ol.style.Fill({ color: sc }) }) });
     return (f, res) => {
+      if (f.get("__agg")) return far; // uzoqdan: mayda obyektlar yaxlit dog' bo'lib ko'rinadi
       const t = labelTxt(f, res);
       if (f.get("__text")) { if (!t) return null; txt.setText(t); return txt; } // CAD matni: faqat yozuv
       base.setText(t || null);
@@ -705,7 +709,11 @@
     const canRe = !r.prj || !!r.forceCrs;
     const rec = { pid: r.pid || Date.now() + "_" + Math.random().toString(36).slice(2, 8), t: r.t || Date.now(), sec: sec.id, name: r.name, kind: r.kind, color,
       code: crs.code, title: crs.title, crsText: crs.code.startsWith("CUSTOM") ? (r.crsText || crs.code) : crs.code, canRe, vis: true, op: 1 };
-    if (r.kind === "vector") {
+    if (r.lt) {
+      // Yengil qatlam: ixcham massivlar, saqlash uchun siqilgan fayl (js/lite.js)
+      r.lt.project(crs.code);
+      Object.assign(rec, { lite: true, count: r.lt.n, fmt: r.fmt || "", gjz: await r.lt.pack() });
+    } else if (r.kind === "vector") {
       if (canRe && !r.orig) r.orig = JSON.parse(JSON.stringify(r.geojson));
       CRS.geojsonToWgs(r.geojson, crs.code);
       let field = crs.field || "";
@@ -726,7 +734,8 @@
       Object.assign(rec, { extent: r.extent, size: r.size });
       crs.warn = crs.warn.concat(r.warn || []);
     }
-    const item = buildItem(rec, sec);
+    const big = rec.gj?.features.length >= BIG_FEATS && LITE.canFull(rec) && !rec.gj.features.some(f => f.properties?.__label != null);
+    const item = buildItem(rec, sec, r.lt || (big && LITE.fromFeatures(rec.gj.features)));
     if (rec.kind === "vector") { r.geojson = null; await packBig(rec); } // xom GeoJSON xotiradan chiqariladi
     sec.items.unshift(item);
     if (collapsed.delete(sec.id)) store.set("collapsed", [...collapsed]);
@@ -1013,9 +1022,13 @@
   map.getLayers().on("remove", rasUpdate);
 
   // Saqlangan yozuvdan xarita qatlamini yasash
-  function buildItem(rec, sec) {
+  function buildItem(rec, sec, lt) {
     let item;
-    if (rec.kind === "vector") {
+    if (lt) {
+      const layer = lt.olLayer(vecStyle(rec.color, rec.style), sec.id === "uzkad" ? 25 : 20);
+      layer.set("title", rec.name);
+      item = { id: ++uid, title: rec.name, layer, lt, color: rec.color, extent: lt.extent, meta: `${rec.fmt ? rec.fmt + " · " : ""}${rec.title} · ${lt.n} obyekt${rec.lite ? " · ⚡ yengil" : ""}` };
+    } else if (rec.kind === "vector") {
       const feats = gjFmt.readFeatures(rec.gj);
       feats.forEach(f => f.set("__layer", rec.name, true));
       const head = `${rec.fmt ? rec.fmt + " · " : ""}${rec.title}`;
@@ -1081,7 +1094,7 @@
     render();
     if (n) toast(`Saqlangan ${n} ta qatlam tiklandi${big.length ? ` · ${big.length} ta katta qatlam ochilmoqda…` : ""}`);
     for (const [rec, sec] of big) {
-      try { rec.gj = await gzToGj(rec.gjz); const it = buildItem(rec, sec); rec.gj = null; sec.items.unshift(it); render(); }
+      try { const lt = rec.lite ? await LITE.unpack(rec.gjz) : LITE.canFull(rec) && await LITE.fromGeojsonGz(rec.gjz); if (!lt) rec.gj = await gzToGj(rec.gjz); const it = buildItem(rec, sec, lt); rec.gj = null; sec.items.unshift(it); render(); }
       catch (e) { rec.gj = null; console.error(e); bad.push(rec.name); }
     }
     if (bad.length) toast(`Ochilmagan qatlam: ${bad.map(esc).join(", ")} — ro'yxatdan o'chirib qayta yuklang`, true);
@@ -1166,7 +1179,7 @@
       const k = baseName(r.name), have = loadedNames();
       if (have.has(k) && !(await askDup(r.name, have.get(k)))) { skipped.push(r.name); return; }
       if (sec.split === true && r.kind === "raster") { notes.push(`${r.name}: bu guruhga faqat .shp yuklanadi`); return; }
-      if (r.kind === "vector") {
+      if (r.kind === "vector" && !r.lt) {
         const sf = sensFields(r.geojson);
         if (sf.length) {
           let hide = sensAll;
@@ -1185,9 +1198,20 @@
       const tsec = auto ? sections.find(s => s.id === (r.kind === "raster" ? "orto" : "imp")) || sec : sec;
       const a = await addResult(r, tsec); if (a) ok.push(a);
     };
+    // Katta vektor qatlam: juda kattasi so'ramasdan yengil o'qiladi (to'liq holda brauzer xotirasi yetmay, sahifa yopilib qoladi)
+    let liteAll = null;
+    const askLite = async o => {
+      if (o.count >= 60000 || o.mb >= 120) return true;
+      if (o.count < 10000 && o.mb < 25) return false;
+      if (liteAll != null) return liteAll;
+      const got = Object.keys(o.pick);
+      const a = await dialog({ title: "Katta fayl", text: `"${o.name}" — ${o.count ? o.count + " ta obyekt, " : ""}${o.mb.toFixed(0)} MB.\nYengil yuklansinmi? Shunda xarita tez ishlaydi, faqat ${got.length ? got.join(", ") : "geometriya"} olinadi, qolgan ustunlar tashlab yuboriladi.`, ok: "Ha, yengil", cancel: "Yo'q, to'liq", check: "Qolgan qatlamlarga ham shu javob" });
+      if (a.all) liteAll = a.ok;
+      return a.ok;
+    };
     const onStep = (i, n, name) => { if (n > 1) toast(`Yuklanmoqda ${i}/${n}: <b>${esc(name)}</b>${ok.length ? ` · qo'shildi: ${ok.length}` : ""}${skipped.length ? ` · rad etildi: ${skipped.length}` : ""}`); };
     try {
-      notes = (await Loaders.read(files, onResult, onStep)).notes.concat(notes);
+      notes = (await Loaders.read(files, onResult, onStep, askLite, (nm, n) => toast(`<b>${esc(nm)}</b> yengil yuklanmoqda: ${n} %`))).notes.concat(notes);
     } catch (e) {
       console.error(e);
       notes.push("Xato: " + (e.message || e));
@@ -1245,7 +1269,7 @@
     if (window.geoportal?.busy) return; // chizish/tahrirlash paytida ma'lumot oynasi ochilmaydi
     // Avval yuklangan qatlamlar, keyin ma'muriy chegaralar
     let hit = null;
-    map.forEachFeatureAtPixel(e.pixel, (f, l) => { hit = { f, l }; return true; }, { hitTolerance: 4, layerFilter: l => !ADMIN.includes(l) && l !== mark && !l.get("noHit") });
+    map.forEachFeatureAtPixel(e.pixel, (f, l) => { if (f.get("__agg")) return false; hit = { f, l }; return true; }, { hitTolerance: 4, layerFilter: l => !ADMIN.includes(l) && l !== mark && !l.get("noHit") });
     if (!hit) {
       // Chegaralardan eng maydasi (MFY → tuman → viloyat → respublika)
       const all = [];
@@ -1253,7 +1277,18 @@
       hit = all.sort((x, y) => ADMIN.indexOf(y.l) - ADMIN.indexOf(x.l))[0] || null;
     }
     if (!hit) return; // bo'sh joy: koordinata oynasi faqat ikki marta bosilganda chiqadi
-    const props = hit.f.getProperties();
+    const lt = hit.l?.get("lite"), props = lt ? lt.props(hit.f.get("__i")) : hit.f.getProperties();
+    if (lt && !lt.full) {
+      // Faylda yo'q ustunlar: maydon geometriyadan, viloyat/tuman/MFY ma'muriy chegaradan
+      const i = hit.f.get("__i");
+      if (props[LITE.AREA] == null && props[LITE.AREA_GA] == null && lt.type[i] === 2) props[LITE.AREA] = Math.abs(ol.sphere.getArea(lt.geometry(i))).toFixed(2) + " (hisoblangan)";
+      const no = [["Viloyat", "viloyat"], ["Tuman", "tuman"], ["Mahalla (MFY)", "mfy"]].filter(([k]) => props[k] == null);
+      if (no.length) adminLookup(e.coordinate).then(a => {
+        if (popup.getPosition() !== e.coordinate) return;
+        no.forEach(([k, q]) => { if (a[q]) props[k] = lat(a[q]) + " (chegara bo'yicha)"; });
+        $("popupBody").querySelector("table").innerHTML = LITE.WANT.concat(LITE.AREA_GA).filter(k => props[k] != null).map(k => `<tr><td>${esc(k)}</td><td>${esc(props[k])}</td></tr>`).join("");
+      });
+    }
     const rows = Object.entries(props).filter(([k, v]) => k !== "geometry" && !k.startsWith("__") && typeof v !== "object")
       .map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
     popupLL = null;

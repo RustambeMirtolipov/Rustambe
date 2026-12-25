@@ -188,7 +188,7 @@
     if (G.busy) return;
     const wms = sec.items.filter(i => i.svc.type === "wms" && i.layer.getVisible());
     if (!wms.length) return;
-    if (map.forEachFeatureAtPixel(e.pixel, () => true, { hitTolerance: 4, layerFilter: l => l instanceof ol.layer.Vector && !l.get("measure") && !l.get("noHit") })) return;
+    if (map.forEachFeatureAtPixel(e.pixel, () => true, { hitTolerance: 4, layerFilter: l => (l instanceof ol.layer.Vector || l.get("lite")) && !l.get("measure") && !l.get("noHit") })) return;
     const res = map.getView().getResolution(), parts = [];
     for (const it of wms) {
       const u = it.layer.getSource().getFeatureInfoUrl(e.coordinate, res, "EPSG:3857", { INFO_FORMAT: "application/json", FEATURE_COUNT: 5 });

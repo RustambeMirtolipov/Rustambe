@@ -176,7 +176,7 @@
     } else if (rec.kind === "vector" && gjz) {
       // Katta qatlam brauzerda allaqachon siqilgan — shu fayl o'zi yuboriladi
       if (gjz.size > MAXF) throw new Error(`qatlam siqilgandan keyin ham ${(gjz.size / 1048576).toFixed(0)} MB — bepul tarifda bitta fayl 50 MB gacha. Qatlamni bo'lib yuklang.`);
-      file = `${user.id}/${crypto.randomUUID()}.geojson.gz`;
+      file = `${user.id}/${crypto.randomUUID()}.${rec.lite ? "rpl" : "geojson"}.gz`;
       const { error } = await sb.storage.from("rasters").upload(file, gjz, { contentType: "application/gzip" });
       if (error) throw error;
       delete data.gj; data.gjFile = true;
@@ -281,9 +281,10 @@
       for (const { row, rec, sec } of big) {
         try {
           const { data: b, error: e2 } = await sb.storage.from("rasters").download(row.file); if (e2) throw e2;
-          rec.gj = JSON.parse(await new Response(b.stream().pipeThrough(new DecompressionStream("gzip"))).text());
+          const lt = rec.lite ? await LITE.unpack(b) : LITE.canFull(rec) && await LITE.fromGeojsonGz(b);
+          if (!lt) rec.gj = JSON.parse(await new Response(b.stream().pipeThrough(new DecompressionStream("gzip"))).text());
           if (!remoteLoaded) return;
-          sec.items.push(G.buildItem(rec, sec)); rec.gj = null; G.render(); // geometriya endi faqat xaritada
+          sec.items.push(G.buildItem(rec, sec, lt)); rec.gj = null; G.render(); // geometriya endi faqat xaritada
         } catch (e) { console.error(row.name, e); G.toast(`<b>${esc(row.name)}</b> serverdan olinmadi: ${esc(e.message || e)}`, true); }
       }
     })();
