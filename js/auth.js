@@ -473,13 +473,17 @@
   /* ---------- Holat ---------- */
   async function onSession(session) {
     const was = role();
+    // Oynaga qaytilganda SDK shu foydalanuvchi uchun SIGNED_IN ni takrorlaydi: rol yangi javob kelguncha saqlanadi,
+    // aloqa uzilgan bo'lsa hisobdan chiqarilmaydi (huquqni baribir server tekshiradi)
+    const same = !!profile && session?.user?.id === profile.id;
     user = session?.user || null;
-    profile = null;
+    if (!same) profile = null;
     if (user) {
       let pass = false;
-      try { pass = await mfaGate(); } catch (e) { console.error(e); G.toast("Kirish tekshirilmadi: " + esc(uzErr(e)), true); }
+      try { pass = await mfaGate(); } catch (e) { console.error(e); if (same) return; G.toast("Kirish tekshirilmadi: " + esc(uzErr(e)), true); }
       if (!pass) return sb.auth.signOut({ scope: "local" });
-      const { data } = await sb.from("profiles").select("id,email,full_name,role").eq("id", user.id).maybeSingle();
+      const { data, error } = await sb.from("profiles").select("id,email,full_name,role").eq("id", user.id).maybeSingle();
+      if (error && same) return;
       profile = data;
     }
     paintBtn();
