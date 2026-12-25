@@ -689,17 +689,24 @@
   };
   const rgba = (hex, a) => { const n = parseInt(String(hex).slice(1, 7), 16) || 0; return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
   // st: { stroke, fill, op (0–1), width } — qatlam ⚙ ichida o'zgartiriladi
+  // Ortofoto ekranda bo'lsa, poligon ichi bo'yalmaydi (faqat chegarasi) — surat ravshan ko'rinsin.
+  // Zichlikni foydalanuvchi o'zi belgilagan bo'lsa, o'shanisi qoladi.
+  let orthoOn = false;
   function vecStyle(color, st = {}) {
+    const thin = new ol.style.Fill({ color: rgba(st.fill || color, 0.01) }), farThin = new ol.style.Fill({ color: rgba(st.stroke || color, 0.15) });
     const sc = st.stroke || color;
     const stroke = new ol.style.Stroke({ color: sc, width: st.width || 2 });
     const fill = new ol.style.Fill({ color: rgba(st.fill || color, st.op ?? 0.18) });
     const base = new ol.style.Style({ stroke, fill, image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: sc }), stroke: new ol.style.Stroke({ color: "#fff", width: 1.5 }) }) });
     const txt = new ol.style.Style({ stroke, fill });
-    const far = new ol.style.Style({ fill: new ol.style.Fill({ color: rgba(sc, 0.7) }), image: new ol.style.Circle({ radius: 2, fill: new ol.style.Fill({ color: sc }) }) });
+    const farFill = new ol.style.Fill({ color: rgba(sc, 0.7) });
+    const far = new ol.style.Style({ fill: farFill, image: new ol.style.Circle({ radius: 2, fill: new ol.style.Fill({ color: sc }) }) });
     return (f, res) => {
-      if (f.get("__agg")) return far; // uzoqdan: mayda obyektlar yaxlit dog' bo'lib ko'rinadi
+      const see = orthoOn && st.op == null;
+      if (f.get("__agg")) { far.setFill(see ? farThin : farFill); return far; } // uzoqdan: mayda obyektlar yaxlit dog' bo'lib ko'rinadi
       const t = labelTxt(f, res);
       if (f.get("__text")) { if (!t) return null; txt.setText(t); return txt; } // CAD matni: faqat yozuv
+      base.setFill(see ? thin : fill);
       base.setText(t || null);
       return base;
     };
@@ -1082,18 +1089,23 @@
     const cand = { cog: [], img: [], lo: [] }, dpr = window.devicePixelRatio || 1;
     fpSrc.clear();
     const fps = [];
-    let shSig = "";
+    let shSig = "", ortho = false;
     for (const it of [...lazyR]) {
       if (!live.has(it) || !map.getLayers().getArray().includes(it.layer)) { rasUnload(it); lazyR.delete(it); continue; }
       it.srcOff = it.rec?.sec === "orto" && (it.rec.link ? !ortoSrc.disk : !ortoSrc.srv);
       it.shadow = !it.srcOff && !it.rec?.link && linkedNames.has(baseName(it.rec?.name));
       if (it.shadow || it.srcOff) shSig += it.id + (it.srcOff ? "o," : ",");
       if (it.shadow || it.srcOff || !it.layer.getVisible() || !ol.extent.intersects(it.extent, vext)) { it.lazy.want = false; continue; }
+      if (it.rec.sec === "orto") ortho = true;
       const w = ol.extent.getWidth(it.extent) / res, h = ol.extent.getHeight(it.extent) / res;
       const ix = ol.extent.getIntersection(it.extent, vext);
       const lo = it.lazy.lo = loAble(it.rec) && Math.max(w, h) * dpr <= LO_MAXPX;
       const score = Math.min(w, h) >= (lo ? LO_MINPX : RAS_MINPX) ? (ol.extent.getWidth(ix) / res) * (ol.extent.getHeight(ix) / res) : 0;
       (lo ? cand.lo : it.rec.cog ? cand.cog : cand.img).push({ it, score });
+    }
+    if (ortho !== orthoOn) {
+      orthoOn = ortho;
+      for (const i of live) if (i.rec?.kind === "vector") (i.children || [i]).forEach(c => c.layer.changed());
     }
     const act = new Set();
     for (const k of ["cog", "img", "lo"]) cand[k].filter(c => c.score > 0).sort((a, b) => b.score - a.score).slice(0, RAS_MAX[k]).forEach(c => act.add(c.it));
