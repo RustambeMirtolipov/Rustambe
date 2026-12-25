@@ -31,7 +31,23 @@
     for (const re of COLS) for (const [n, s] of ns) if (re.test(s) && !out.includes(n)) out.push(n);
     return out;
   }
+  // Nomi notanish ustun: qiymatlariga qarab topiladi (takrorlanuvchi va ko'pi toifaga tushadigan matnlar).
+  // Manzil, hudud, ism va nom ustunlari qaralmaydi: "Paxtakor" ko'chasi yer toifasi emas.
+  const NOT_COL = /nom|name|manzil|adres|addr|[kq][ou]cha|street|ulits|fio|f i o|familiya|sub[iy]?ekt|sub |egas|owner|vladel|region|viloyat|oblast|tuman|district|rayon|mahalla|mfy|shahar|city|izoh|note|comment|kadastr|cadas|tashkilot|korxona|organiz/;
+  // rows: qiymatlar qatorlari [[v1, v2, …], …], names tartibida
+  function share(rows, j, lat) {
+    const by = new Map(); let n = 0, ok = 0;
+    for (const r of rows) { const v = r[j]; if (typeof v === "string" && v.trim()) { n++; by.set(v, (by.get(v) || 0) + 1); } }
+    if (!n || by.size > Math.max(3, Math.min(80, n / 2))) return 0;
+    for (const [v, k] of by) if (detect(v, lat) >= 0) ok += k;
+    return ok / n;
+  }
+  function sniff(names, rows, lat) {
+    let best = null, top = 0.5;
+    names.forEach((nm, j) => { if (NOT_COL.test(norm(nm, lat) + " ")) return; const s = share(rows, j, lat); if (s > top) { top = s; best = nm; } });
+    return best;
+  }
   // Bino/inshoot qatlami yer uchastkasi ustida turadi — maydoni yer maydoniga qo'shilsa ikki marta sanaladi
   const building = (title, lat) => /\bbino|\bzdani|\bstroyen|\bqurilma|\bbuilding/.test(norm(title, lat));
-  window.YerToifa = { detect, columns, building };
+  window.YerToifa = { detect, columns, building, sniff, share };
 })();

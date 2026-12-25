@@ -1,11 +1,11 @@
 /* Yengil qatlam: katta .shp / .gdb brauzerni qotirmasligi uchun.
-   - fayl bo'laklab (oqim bilan) o'qiladi, .dbf dan faqat kerakli 7 ta ustun olinadi (viloyat, tuman, mahalla, mahalla ID, maydon, yer turi, foydalanish turi);
+   - fayl bo'laklab (oqim bilan) o'qiladi, .dbf dan faqat kerakli 8 ta ustun olinadi (viloyat, tuman, mahalla, mahalla ID, maydon, yer toifasi, yer turi, foydalanish turi);
    - geometriya ixcham massivlarda turadi (EPSG:3857, 1 sm aniqlik), har obyekt uchun alohida OpenLayers obyekti yaratilmaydi;
    - xaritada faqat ekrandagi qism plitkalab chiziladi.
    Shaxsiy ma'lumot ustunlari (F.I.Sh., manzil va h.k.) umuman o'qilmaydi. */
 (function () {
   "use strict";
-  const AREA = "Maydon, m²", AREA_GA = "Maydon, ga", USE = "Foydalanish turi";
+  const AREA = "Maydon, m²", AREA_GA = "Maydon, ga", USE = "Foydalanish turi", CATG = "Yer toifasi", KIND = "Yer turi";
   // Ustun nomi bo'yicha tanlash (.dbf da nom 10 belgigacha qisqargan bo'ladi). Birinchi mos kelgan naqsh ustun turadi.
   const CODE = /(^|_)(id|kod|code|cod)\d*$|kod|code/i;
   const WANT = [
@@ -14,7 +14,8 @@
     { label: "Mahalla (MFY)", re: [/^(mahalla_n|mfy_n)/i, /mahalla|mfy|маҳалла|махалла|мфй/i], not: CODE },
     { label: "Mahalla ID", re: [/(mahalla|mfy|маҳалла|махалла|мфй).*(id|kod|code|код)/i, /(id|kod|code|код).*(mahalla|mfy)/i] },
     { label: AREA, re: [/^yer_may/i, /maydon|майдон|площад|plosh|^area/i], not: /shape|qurilish|bino/i, num: true },
-    { label: "Yer turi", re: [/^yer_?tur/i, /yer.?toifa|land_?(type|use|cat)|toifa|kateg|категор/i, /^foy_?tur/i, /^(turi?|type|вид|тип)$/i] },
+    { label: CATG, re: [/toifa|тоифа|kateg|категор/i], not: CODE },
+    { label: KIND, re: [/^yer_?tur/i, /yer.?toifa|land_?(type|use|cat)|toifa|kateg|категор/i, /^foy_?tur/i, /^(turi?|type|вид|тип)$/i] },
     { label: USE, re: [/^foy_?tur/i, /foydalan|naznach|назнач|maqsad|мақсад|land_?use|purpose|(vid|вид).?(isp|исп)/i], not: CODE }, // Yer hisoboti toifani shu ustundan aniqlaydi
   ];
   // names → { label: ustun nomi }
@@ -28,7 +29,16 @@
     return out;
   }
   const isArea = l => l === AREA || l === AREA_GA;
-  const missing = pick => WANT.map(w => w.label).filter(l => !(l in pick) && l !== USE && !(l === AREA && AREA_GA in pick));
+  const missing = pick => WANT.map(w => w.label).filter(l => !(l in pick) && l !== USE && l !== CATG && !(l === KIND && (USE in pick || CATG in pick)) && !(l === AREA && AREA_GA in pick));
+
+  // Tanlangan ustunlarda yer toifasi bo'lmasa, namuna qatorlar qiymatidan izlanadi (ustun nomi notanish bo'lsa ham).
+  function pickToifa(pick, names, rows) {
+    const T = window.YerToifa, lat = window.geoportal?.lat; if (!T || !lat || !rows.length) return pick;
+    if ([CATG, USE, KIND].some(l => l in pick && T.share(rows, names.indexOf(pick[l]), lat) > 0.3)) return pick;
+    const used = new Set(Object.values(pick)), k = T.sniff(names, rows, lat);
+    if (k && !used.has(k)) pick[CATG in pick ? "Toifa ustuni" : CATG] = k;
+    return pick;
+  }
 
   // O'sadigan tipli massiv
   class Grow {
@@ -416,13 +426,13 @@
     const total = (p.shp.size || 0) + (p.dbf?.size || 0) || 1; let got = 0, lastT = 0;
     const on = n => { got += n; const t = Date.now(); if (t - lastT > 400) { lastT = t; onPct?.(Math.min(99, Math.round(got / total * 100))); } };
     const warn = [];
-    let dbf = null, head = null, pick = {};
+    let dbf = null, head = null, pick = {}, cpg = null;
     try {
-      if (p.dbf) { dbf = new Bytes(await p.dbf.stream(), on); head = await dbfHead(dbf); pick = pickFields(head.fields.map(f => f.name)); }
+      if (p.dbf) { dbf = new Bytes(await p.dbf.stream(), on); head = await dbfHead(dbf); cpg = p.cpg ? await p.cpg.text() : null; pick = pickFields(head.fields.map(f => f.name)); pickToifa(pick, head.fields.map(f => f.name), await dbfSample(dbf, head, cpg)); }
       const bld = new Builder(pick), rowOf = new Grow(Uint8Array); // rowOf[qator] = 1 — geometriyasi bor
       await shpGeoms(new Bytes(await p.shp.stream(), on), bld, rowOf, warn);
       if (!bld.count) throw new Error("ichida obyekt topilmadi");
-      if (dbf) await dbfRows(dbf, head, pick, p.cpg ? await p.cpg.text() : null, bld, rowOf, warn);
+      if (dbf) await dbfRows(dbf, head, pick, cpg, bld, rowOf, warn);
       return result(bld, pick, name, p.prj ? await p.prj.text() : null, warn, "SHP");
     } finally { dbf?.close(); }
   }
@@ -451,6 +461,17 @@
       bld.ring();
     }
     bld.end(type); return true;
+  }
+  // Boshidagi 2000 qator — oqimdan olib tashlanmaydi, dbfRows ularni qaytadan o'qiydi
+  async function dbfSample(B, head, cpg) {
+    const n = Math.min(2000, head.n), dec = decoder(cpg, head.ldid), rows = [];
+    if (!n) return rows;
+    await B.fill(n * head.rlen);
+    for (let i = 0; i < n && B.has((i + 1) * head.rlen); i++) {
+      const o = B.p + i * head.rlen;
+      rows.push(head.fields.map(f => f.type === "C" ? dec(B.b.subarray(o + f.off, o + f.off + f.len)).replace(/\0/g, "").trim() : null));
+    }
+    return rows;
   }
   async function dbfRows(B, head, pick, cpg, bld, rowOf, warn) {
     const dec = decoder(cpg, head.ldid);
@@ -488,5 +509,5 @@
     return { kind: "vector", name, lt, geojson: gj, prj, sample: [lt.src[0], lt.src[1]], count: lt.n, fmt, warn };
   }
 
-  window.LITE = { pickFields, missing, peekShp, readShp, fromRows, unpack, fromFeatures, fromGeojsonGz, canFull, AREA, AREA_GA, WANT: WANT.map(w => w.label) };
+  window.LITE = { pickFields, pickToifa, missing, peekShp, readShp, fromRows, unpack, fromFeatures, fromGeojsonGz, canFull, AREA, AREA_GA, WANT: WANT.map(w => w.label) };
 })();

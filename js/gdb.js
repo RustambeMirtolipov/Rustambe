@@ -216,6 +216,8 @@
           const h = readTable(tbuf, xbuf, 0);
           const pick = h.geom && LITE.pickFields(h.fields.filter(f => f.type !== T.GEOM).map(f => f.name));
           if (pick && await askLite({ name: nm, count: h.total, mb: tbuf.byteLength / 1048576, pick })) {
+            const cn = h.fields.filter(f => f.type === T.STR).map(f => f.name);
+            LITE.pickToifa(pick, cn, readTable(tbuf, xbuf, 2000).rows.map(r => cn.map(n => r.props[n])));
             const L = LITE.fromRows(pick), t = readTable(tbuf, xbuf, Infinity, L), warn = [];
             if (t.badRow) warn.push(`${t.badRow} ta qator o'qilmadi`);
             if (t.noGeom) warn.push(`${t.noGeom} ta yozuvda geometriya yo'q`);

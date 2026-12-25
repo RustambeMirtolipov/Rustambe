@@ -1300,7 +1300,7 @@
       if (o.count < 10000 && o.mb < 25) return false;
       if (liteAll != null) return liteAll;
       const got = Object.keys(o.pick);
-      const a = await dialog({ title: "Katta fayl", text: `"${o.name}" — ${o.count ? o.count + " ta obyekt, " : ""}${o.mb.toFixed(0)} MB.\nYengil yuklansinmi? Shunda xarita tez ishlaydi, faqat ${got.length ? got.join(", ") : "geometriya"} olinadi, qolgan ustunlar tashlab yuboriladi.`, ok: "Ha, yengil", cancel: "Yo'q, to'liq", check: "Qolgan qatlamlarga ham shu javob" });
+      const a = await dialog({ title: "Katta fayl", text: `"${o.name}" — ${o.count ? o.count + " ta obyekt, " : ""}${o.mb.toFixed(0)} MB.\nYengil yuklansinmi? Shunda xarita tez ishlaydi, faqat ${got.length ? got.join(", ") : "geometriya"}${["Yer toifasi", "Yer turi", "Foydalanish turi"].some(k => got.includes(k)) ? "" : " va yer toifasi (faylda topilsa)"} olinadi, qolgan ustunlar tashlab yuboriladi.`, ok: "Ha, yengil", cancel: "Yo'q, to'liq", check: "Qolgan qatlamlarga ham shu javob" });
       if (a.all) liteAll = a.ok;
       return a.ok;
     };
