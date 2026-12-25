@@ -16,7 +16,7 @@ create policy "qatlam: ruxsatli foydalanuvchi ko'radi" on public.layers for sele
 
 -- Avval shaxsiy bo'lib saqlangan editor/admin qatlamlari — umumiyga
 update public.layers set private = false
-  where private and public.role_of(created_by) in ('editor','admin');
+  where private and coalesce(data->>'acl', '') <> 'role' and public.role_of(created_by) in ('editor','admin');
 
 -- 3. Rastr fayllar: umumiy qatlamniki hammaga o'qiladi
 drop policy if exists "rastr: ruxsatli foydalanuvchi o'qiydi" on storage.objects;

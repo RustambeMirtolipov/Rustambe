@@ -231,9 +231,9 @@
     const kidKey = "kids:" + it.id;
     const A = window.GPAuth, ws = !!it.rec?.ws, onSrv = !ws && !!(it.rec?.remote || it.rec?.srv), priv = !!it.rec?.priv;
     const isPub = onSrv && !priv;
-    const share = !ws && A?.canEdit() && sec.upload && !child && it.rec && !it.rec.link && (!it.rec.remote || priv)
+    const share = !ws && A?.canEdit() && sec.upload && !child && it.rec && !it.rec.link && !it.rec.acl && (!it.rec.remote || priv)
       ? `<button data-act="share" class="${isPub ? "on" : ""}" title="${isPub ? "Umumiy (hamma ruxsatli foydalanuvchi ko'radi)" : "Umumiyga chiqarish — ruxsatli foydalanuvchilar ko'radi"}" aria-label="Umumiyga chiqarish">${icon.cloud}</button>` : "";
-    const cloud = onSrv ? `<i class="cloud-mark${priv ? " priv" : ""}" title="${priv ? "Shaxsiy: serverda, faqat sizning qurilmalaringizda" : "Umumiy qatlam (serverda)" + (it.rec.author ? " · " + esc(it.rec.author) : "")}">${priv ? "⟳" : "☁"}</i>` : "";
+    const cloud = onSrv ? `<i class="cloud-mark${priv ? " priv" : ""}" title="${it.rec?.acl ? "Faqat ruxsatli foydalanuvchilar ko'radi, mehmon ko'rmaydi" : priv ? "Shaxsiy: serverda, faqat sizning qurilmalaringizda" : "Umumiy qatlam (serverda)" + (it.rec.author ? " · " + esc(it.rec.author) : "")}">${it.rec?.acl ? "🔒" : priv ? "⟳" : "☁"}</i>` : "";
     const kids = it.children ? `<button data-act="kids" title="Ichki qatlamlar" aria-label="Ichki qatlamlarni yoyish" aria-expanded="${!collapsed.has(kidKey)}" class="${collapsed.has(kidKey) ? "" : "on"}">${icon.caret}</button>` : "";
     const tools = sec.radio ? (it.labelsUrl ? `<label class="lbl-tg" title="Sputnik ustida yozuvlar (joy nomlari, yo'llar)"><input type="checkbox" data-act="labels" ${baseLabels ? "checked" : ""}> Yozuvlar</label>` : "") : `<div class="i-tools">${kids}${share}
         ${it.lt ? `<button data-act="flt" title="${it.lt.mask ? "Filtr yoqilgan: " + esc(it.flt.v.join(", ")) : "Viloyat va tuman bo'yicha filtr"}" aria-label="Filtr" aria-expanded="${fltOpen.has(it.id)}" class="${it.lt.mask || fltOpen.has(it.id) ? "on" : ""}">${icon.filter}</button>` : ""}
@@ -286,6 +286,7 @@
           <span class="g-icon" style="background:${sec.color}">${esc(sec.short)}</span>
           <span class="g-title">${esc(sec.title)}</span><span class="g-count">${n}</span>${gvis}
           ${sec.id === "orto" ? `<button class="g-up" data-act="linkdir" data-sec="${sec.id}" title="Manba: kompyuterdagi papka / server — tanlash va papka ulash" aria-label="Ortofoto manbasi va papkadan ulash">${icon.folder}</button>` : ""}
+          ${sec.id === "qx" ? `<button class="g-up" data-act="linkdir" data-sec="qx" title="Kompyuterdagi papkadan ulash — fayl nusxalanmaydi, mehmonlarga ko'rinmaydi" aria-label="${esc(sec.title)}: kompyuterdagi papkadan ulash">${icon.folder}</button>` : ""}
           ${sec.upload ? `<button class="g-up" data-act="upload" data-sec="${sec.id}" title="Fayl yuklash" aria-label="${esc(sec.title)}: fayl yuklash">${icon.plus}</button>` : ""}</div>
         <div class="g-body">${empty}${body}</div></div>`;
     }).join("");
@@ -335,6 +336,7 @@
     if (act === "linkdir") {
       e.stopPropagation();
       const secId = t.dataset.sec, its = sections.find(x => x.id === secId).items;
+      if (secId !== "orto") return canUp() ? linkDir(secId) : toast(NO_UP, true); // manba tanlovi (disk/server) faqat ortofotoda
       const nd = its.filter(i => i.rec?.link).length, ns = its.length - nd, ck = v => v ? "☑" : "☐";
       return openDd(t, [
         { group: "Qayerdan ko'rsatilsin", value: "disk", label: `${ck(ortoSrc.disk)} 💻 Kompyuterdagi papka (${nd})` },
@@ -1008,7 +1010,7 @@
   async function linkDir(secId) {
     if (!window.showDirectoryPicker) return dialog({ title: "Papkadan ulash", text: "Bu imkoniyat faqat kompyuterdagi Chrome yoki Edge brauzerida ishlaydi (Firefox/Safari va telefonda yo'q). Fayllarni + tugmasi bilan yuklang.", cancel: "Yopish", ok: "OK" });
     let h;
-    try { h = await window.showDirectoryPicker({ id: "gp-orto", mode: "read" }); } catch (e) { return; } // bekor qilindi
+    try { h = await window.showDirectoryPicker({ id: "gp-" + secId, mode: "read" }); } catch (e) { return; } // bekor qilindi
     const sec = sections.find(s => s.id === secId);
     toast(`"${esc(h.name)}" papkasi ko'rilmoqda…`);
     let files;
@@ -1029,7 +1031,7 @@
     }
     window.GPAuth?.syncAll?.(); // kompyuter-server ulangan bo'lsa, boshqalarga ham ko'rsatiladi
     if (skip.length) notes.push(`Shu papkadan avval ulangan (o'tkazib yuborildi): ${skip.length} ta`);
-    toast(`<b>"${esc(h.name)}"</b> papkasidan ${ok.length} ta ortofoto ulandi — fayllar yuklanmadi, diskdan o'qiladi (faqat shu kompyuterda ko'rinadi). Bir xil nomli server/brauzer nusxasi bu kompyuterda chizilmaydi, o'chirilmaydi.${notes.length ? "<br>" + notes.map(esc).join("<br>") : ""}`, !ok.length && !skip.length);
+    toast(`<b>"${esc(h.name)}"</b> papkasidan ${ok.length} ta ${secId === "orto" ? "ortofoto" : "karta"} ulandi — fayllar yuklanmadi, diskdan o'qiladi (faqat shu kompyuterda ko'rinadi). Bir xil nomli server/brauzer nusxasi bu kompyuterda chizilmaydi, o'chirilmaydi.${notes.length ? "<br>" + notes.map(esc).join("<br>") : ""}`, !ok.length && !skip.length);
   }
 
   let rasT = null;

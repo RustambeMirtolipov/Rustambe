@@ -40,6 +40,9 @@ Saytda o'ng yuqoridagi **Kirish → Ro'yxatdan o'tish**. **Eng birinchi ro'yxatd
 ## 7-qadam: himoya
 `supabase/007_security.sql` ni ishga tushiring (birinchi administrator kirib bo'lgandan **keyin**). Shundan so'ng har bir yangi foydalanuvchi "Kutilmoqda" bo'lib qo'shiladi, muallif, egasi va email soxtalashtirilmaydi, oxirgi administratorni tushirib bo'lmaydi. Zarur bo'lsa administratorni SQL Editor orqali tayinlash: `update public.profiles set role = 'admin' where email = '...';`
 
+## 8-qadam: faqat ruxsatlilar ko'radigan qatlamlar
+`supabase/008_role_layers.sql`: papkadan ulangan Qishloq xo'jaligi kartalarini (xizmat xaritalari) faqat rol berilgan foydalanuvchilar ko'radi. Ishga tushirilmaguncha ularni faqat egasi ko'radi.
+
 Panelda qo'lda: **Authentication → Sign In / Providers → Email** da parol uzunligi kamida 12; Supabase va GitHub hisoblarida ikki bosqichli kirish (2FA).
 
 ## Rollar
