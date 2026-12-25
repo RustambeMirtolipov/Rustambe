@@ -279,7 +279,7 @@
       }
       const empty = sec.upload && !sec.items.length ? `<p class="hint">${sec.hint ? esc(sec.hint) : sec.id === "imp" ? "DXF, KML/KMZ, GPX, GeoJSON, SHP, TXT/CSV/Excel (No, X, Y, H) faylini + bilan yuklang yoki xaritaga sudrab tashlang. Tizim va zona avtomatik aniqlanadi." : sec.split ? "UZKAD .shp yoki .zip yuklang (+). Maydon bo'yicha ichki qatlamlarga ajratiladi." : "Fayl yuklanmagan. Yuklash uchun + ni bosing."}</p>` : "";
       const n = sec.radio ? "" : sec.items.filter(i => !i.shadow && !i.srcOff).length || "";
-      const anyOn = sec.items.some(i => i.layer.getVisible());
+      const anyOn = sec.items.some(i => !hiddenCopy(i) && i.layer.getVisible());
       const gvis = sec.items.length ? `<input type="checkbox" class="g-vis" data-act="gvis" data-sec="${sec.id}" ${anyOn ? "checked" : ""} title="${sec.radio ? (anyOn ? "Fon xaritani o'chirish" : "Fon xaritani yoqish") : (anyOn ? "Guruhdagi hamma qatlamni o'chirish" : "Guruhdagi hamma qatlamni yoqish")}" aria-label="${esc(sec.title)}: yoqish/o'chirish">` : "";
       return `<div class="group ${collapsed.has(sec.id) ? "collapsed" : ""}" data-sec="${sec.id}">
         <div class="g-head" data-act="toggle" role="button" tabindex="0" aria-expanded="${!collapsed.has(sec.id)}">${icon.caret}
@@ -309,14 +309,19 @@
     render();
   }
   const groupMem = {};
+  // Ro'yxatda va xaritada ko'rsatilmaydigan nusxa: diskdagisi bilan almashtirilgan yoki manbasi o'chirilgan
+  const hiddenCopy = it => !!(it.shadow || it.srcOff);
   function setGroupVis(secId, on) {
     const sec = sections.find(s => s.id === secId); if (!sec) return;
     if (sec.radio) return setBase(on ? baseLast : null);
     // O'chirishdan oldin yoqilganlar eslab qolinadi; qayta yoqilganda faqat ular yoqiladi
-    if (!on) groupMem[secId] = sec.items.filter(i => i.layer.getVisible()).map(i => i.id);
-    const mem = on && groupMem[secId]?.length ? new Set(groupMem[secId]) : null;
+    // Yashirin nusxalar hisobga olinmaydi, aks holda ro'yxatdagi qatlamlar o'chiqligicha qolib ketadi; ular o'z juftiga ergashadi
+    const shown = sec.items.filter(i => !hiddenCopy(i));
+    if (!on) groupMem[secId] = shown.filter(i => i.layer.getVisible()).map(i => i.id);
+    const memIds = new Set(on ? groupMem[secId] : []), kept = shown.filter(i => memIds.has(i.id));
+    const mem = kept.length ? new Set(kept) : null, names = new Set(kept.map(i => baseName(i.rec?.name)));
     for (const it of sec.items) {
-      if (mem && !mem.has(it.id)) continue;
+      if (mem && !(hiddenCopy(it) ? names.has(baseName(it.rec?.name)) : mem.has(it))) continue;
       it.layer.setVisible(on);
       // Guruh o'chirilganda ichki qatlamlar holati saqlanadi (faqat ota qatlam yashiriladi); yoqilganda hammasi o'chiq bo'lsa — hammasi yoqiladi
       if (it.children && on && !it.children.some(c => c.layer.getVisible())) it.children.forEach(c => c.layer.setVisible(true));
@@ -792,7 +797,9 @@
   /* ---------- Rastrlar: xotirani tejash ---------- */
   // Bir vaqtda faqat RAS_MAX ta rastr ochiq turadi; boshqalari ekranda ramka (footprint) bo'lib ko'rinadi.
   // Ma'lumot (brauzer xotirasi yoki server) o'zgarmaydi — faqat ochish/yopish.
-  const RAS_MAX = { cog: 8, img: 12 }, RAS_MINPX = 40;
+  // Piramidali ulangan .tif lar kichik masshtabda yengil nusxada (PV_LO) ochiladi, shuning uchun ularning ko'pi birga ko'rinadi.
+  const RAS_MAX = { cog: 8, img: 12, lo: 250 }, RAS_MINPX = 40, LO_MINPX = 6, LO_MAXPX = 900;
+  const loAble = rec => !!rec.link && rec.levels > 1 && (rec.decode === "tif" || (rec.cog && !hasGL()));
   // Ortofoto manbasi: kompyuterdagi papka (disk) va server/brauzer (srv) — alohida yoqib-o'chiriladi
   const ortoSrc = (() => { try { return { disk: true, srv: true, ...JSON.parse(localStorage.getItem("gp_ortoSrc") || "{}") }; } catch { return { disk: true, srv: true }; } })();
   const lazyR = new Set();
@@ -822,7 +829,8 @@
     errT = setTimeout(() => { const q = errQ; errQ = []; toast(`<b>${q.length} ta rastr ochilmadi:</b><br>${q.slice(0, 6).map(esc).join("<br>")}${q.length > 6 ? `<br>… va yana ${q.length - 6} ta` : ""}`, true); }, 400);
   }
   /* ---- Piramidasiz GeoTIFF: kichraytirilgan ko'rinish (keshlanadi) + ekrandagi qism to'liq aniqlikda ---- */
-  const PV_PX = 2048, pvCache = new Map(); // key → Blob (webp), oxirgi 60 tasi
+  const PV_PX = 2048, PV_LO = 512, pvCache = new Map(), pvCacheLo = new Map(); // key → Blob (webp), oxirgi 60 / 400 tasi
+  const pvKeep = (lo, key, blob) => { const c = lo ? pvCacheLo : pvCache; c.delete(key); c.set(key, blob); if (c.size > (lo ? 400 : 60)) c.delete(c.keys().next().value); };
   let pvRun = 0; const pvWait = [];
   const pvSlot = () => new Promise(ok => { if (pvRun < 2) { pvRun++; ok(); } else pvWait.push(ok); });
   const pvFree = () => { const n = pvWait.shift(); n ? n() : pvRun--; };
@@ -892,26 +900,26 @@
   const pickLevel = (imgs, w) => imgs.findLast(m => m.getWidth() >= w) || imgs[0];
   async function pvOpen(it, img, code, imgs = [img]) {
     const L = it.lazy, rec = it.rec, W = img.getWidth(), H = img.getHeight();
-    const key = pvKey(rec);
-    let blob = pvCache.get(key);
+    const key = pvKey(rec), lo = !!L.lo, PX = lo ? PV_LO : PV_PX;
+    let blob = (lo ? pvCacheLo : pvCache).get(key);
     if (!blob && rec.getPv) { // kompyuter-serverda tayyor ko'rinish bor — butun fayl yuklab olinmaydi
       blob = await rec.getPv().catch(e => (console.error(e), null));
-      if (blob) { pvCache.set(key, blob); if (pvCache.size > 60) pvCache.delete(pvCache.keys().next().value); }
+      if (blob) pvKeep(lo, key, blob);
     }
     if (!blob) {
       await pvSlot();
       try {
         if (!L.want) return null;
-        const s = PV_PX / Math.max(W, H), lv = pickLevel(imgs, W * s);
+        const s = PX / Math.max(W, H), lv = pickLevel(imgs, W * s);
         blob = await cvBlob(await readRGBA(lv, [0, 0, lv.getWidth(), lv.getHeight()], Math.max(1, Math.round(W * s)), Math.max(1, Math.round(H * s))));
       } finally { pvFree(); }
-      pvCache.set(key, blob); if (pvCache.size > 60) pvCache.delete(pvCache.keys().next().value);
-    } else { pvCache.delete(key); pvCache.set(key, blob); }
+    }
+    pvKeep(lo, key, blob);
     if (!L.want) return null;
     const url = URL.createObjectURL(blob); it.urls.push(url);
     const pv = new ol.layer.Image({ source: new ol.source.ImageStatic({ url, imageExtent: rec.extent, projection: code, interpolate: true }) });
     const grp = new ol.layer.Group({ zIndex: 10, layers: [pv] });
-    L.pv = { imgs, W, H, grp, seq: 0, det: null, url: null };
+    L.pv = { imgs, W, H, grp, px: PX, seq: 0, det: null, url: null };
     setTimeout(() => pvDetail(it), 0);
     return grp;
   }
@@ -925,7 +933,7 @@
     const drop = () => { if (P.det) { P.grp.getLayers().remove(P.det); P.det.getSource()?.dispose?.(); P.det = null; } if (P.url) { URL.revokeObjectURL(P.url); P.url = null; } };
     const ew = ol.extent.getWidth(e), eh = ol.extent.getHeight(e);
     const scr = ol.extent.getWidth(vext) / size[0] / (window.devicePixelRatio || 1); // fayl birligi / ekran pikseli
-    if (ol.extent.isEmpty(ix) || scr > ew / PV_PX * 0.8) return drop(); // kichraytirilgan ko'rinish yetarli
+    if (ol.extent.isEmpty(ix) || scr > ew / P.px * 0.8) return drop(); // kichraytirilgan ko'rinish yetarli
     const px = ew / P.W, py = eh / P.H;
     let x0 = Math.max(0, Math.floor((ix[0] - e[0]) / px) - 16), x1 = Math.min(P.W, Math.ceil((ix[2] - e[0]) / px) + 16);
     let y0 = Math.max(0, Math.floor((e[3] - ix[3]) / py) - 16), y1 = Math.min(P.H, Math.ceil((e[3] - ix[1]) / py) + 16);
@@ -964,7 +972,7 @@
       }
       if (rec.link && !rec.cog) {
         let url;
-        if (rec.decode === "tif") { real = await pvOpen(it, await (await GeoTIFF.fromBlob(lf)).getImage(), code); if (!real) return; }
+        if (rec.decode === "tif") { const tiff = await GeoTIFF.fromBlob(lf); real = await pvOpen(it, await tiff.getImage(), code, await tifLevels(tiff)); if (!real) return; }
         else { url = URL.createObjectURL(lf); it.urls.push(url); }
         if (!real) real = new ol.layer.Image({ zIndex: 10, source: new ol.source.ImageStatic({ url, imageExtent: rec.extent, projection: code, interpolate: true }) });
       } else if (rec.decode === "tif" && rec.getUrl) {
@@ -1071,7 +1079,7 @@
     const live = new Set(sections.flatMap(s => s.items));
     // Papkadan ulangan nusxasi bor (bir xil nomli) server/brauzer rastri bu kompyuterda chizilmaydi — diskdagisi ko'rsatiladi
     const linkedNames = new Set(!ortoSrc.disk ? [] : [...lazyR].filter(i => i.rec?.link && live.has(i) && !i.lazy?.err && !i.lazy?.needPerm).map(i => baseName(i.rec.name)));
-    const cand = { cog: [], img: [] };
+    const cand = { cog: [], img: [], lo: [] }, dpr = window.devicePixelRatio || 1;
     fpSrc.clear();
     const fps = [];
     let shSig = "";
@@ -1083,11 +1091,12 @@
       if (it.shadow || it.srcOff || !it.layer.getVisible() || !ol.extent.intersects(it.extent, vext)) { it.lazy.want = false; continue; }
       const w = ol.extent.getWidth(it.extent) / res, h = ol.extent.getHeight(it.extent) / res;
       const ix = ol.extent.getIntersection(it.extent, vext);
-      const score = Math.min(w, h) >= RAS_MINPX ? (ol.extent.getWidth(ix) / res) * (ol.extent.getHeight(ix) / res) : 0;
-      (it.rec.cog ? cand.cog : cand.img).push({ it, score });
+      const lo = it.lazy.lo = loAble(it.rec) && Math.max(w, h) * dpr <= LO_MAXPX;
+      const score = Math.min(w, h) >= (lo ? LO_MINPX : RAS_MINPX) ? (ol.extent.getWidth(ix) / res) * (ol.extent.getHeight(ix) / res) : 0;
+      (lo ? cand.lo : it.rec.cog ? cand.cog : cand.img).push({ it, score });
     }
     const act = new Set();
-    for (const k of ["cog", "img"]) cand[k].filter(c => c.score > 0).sort((a, b) => b.score - a.score).slice(0, RAS_MAX[k]).forEach(c => act.add(c.it));
+    for (const k of ["cog", "img", "lo"]) cand[k].filter(c => c.score > 0).sort((a, b) => b.score - a.score).slice(0, RAS_MAX[k]).forEach(c => act.add(c.it));
     let opening = 0;
     for (const it of lazyR) {
       if (act.has(it)) {
