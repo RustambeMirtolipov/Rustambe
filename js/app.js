@@ -542,7 +542,7 @@
     for (let i = 0; i < fs.length && out.length < 60; i += step) { const c = fs[i].geometry?.coordinates; if (c) out.push(first(c)); }
     return out;
   }
-  function autoZone(r) {
+  function zoneCands(r) {
     const g = uzGeom(); if (!g) return null;
     const pts = samplePts(r).filter(p => p && isFinite(p[0]) && isFinite(p[1]));
     if (!pts.length) return null;
@@ -571,10 +571,23 @@
       ok.push({ ...k, score, title: CRS.LIST.find(x => x.code === k.code).title });
     }
     if (!ok.length) return null;
-    ok.sort((a, b) => a.score - b.score);
+    return ok.sort((a, b) => a.score - b.score);
+  }
+  function zonePick(ok) {
     const best = ok[0];
     const alt = [...new Set(ok.filter(o => o.s === best.s && o.z !== best.z).map(o => o.z + (best.s === "sk42" ? "-zona" : "N")))].join(", ");
-    return { code: best.code, title: best.title, alt };
+    // Tasdiqlanmaganda: xuddi shu raqamlar tushishi mumkin bo'lgan ikkinchi tizim ham aytiladi (~1,8 km farq)
+    const other = ok.some(o => o.s !== best.s && o.z === (best.s === "sk42" ? best.z + 30 : best.z - 30)) ? (best.s === "sk42" ? `WGS-84 / UTM ${best.z + 30}N` : `SK-42 ${best.z - 30}-zona`) : "";
+    return { code: best.code, title: best.title, alt: [other, alt].filter(Boolean).join(", "), s: best.s, z: best.z };
+  }
+  function autoZone(r) { const ok = zoneCands(r); return ok && zonePick(ok); }
+  // Fayl yuklanganda: nomzodlar relyef va sputnik surati bilan solishtirib tanlanadi (js/locate.js)
+  async function autoZoneChecked(r) {
+    const ok = zoneCands(r); if (!ok) return null;
+    if (r.kind !== "vector" || ok.length < 2) return zonePick(ok);
+    toast(`<b>${esc(r.name)}</b>: joylashuvi sputnik surati bilan solishtirilmoqda…`);
+    const { cands, by } = await LOCATE.refine(ok, r.geojson);
+    return { ...zonePick(cands), by };
   }
 
   async function resolveCrs(r, sec) {
@@ -587,10 +600,15 @@
 
     if (r.forceCrs) { r.crsText = r.forceCrs; const reg = CRS.register(r.forceCrs); return { code: reg.code, title: reg.title, warn: reg.warn }; }
     // .prj yo'q: koordinatalarga qarab tizim va zonani aniqlaymiz
+    if (!prjInfo && isVec) r.sample = CRS.sampleOf(r.geojson) || r.sample;
     const det = prjInfo ? null : CRS.detect(r.sample?.[0], r.sample?.[1]);
     if (det?.swap && isVec) { CRS.swapXY(r.geojson); r.sample = [r.sample[1], r.sample[0]]; warn.push("X va Y o'rni almashtirildi"); }
     if (det?.kind === "plain" && !fields) {
-      const pick = autoZone(r);
+      const pick = await autoZoneChecked(r);
+      if (pick?.by === "surat") {
+        store.set("lastZone", { s: pick.s, z: pick.z });
+        return { code: pick.code, title: pick.title, auto: true, warn: warn.concat([`tizim avtomatik aniqlandi: ${pick.title} (sputnik suratiga mos tushdi)`]) };
+      }
       if (pick) return { code: pick.code, title: pick.title, auto: true,
         warn: warn.concat([`zona raqami yo'q — joylashuv bo'yicha ${pick.title} tanlandi${pick.alt ? ` (boshqa mumkin: ${pick.alt})` : ""}. Noto'g'ri bo'lsa qatlam ⚙ → Tizim`]) };
     }

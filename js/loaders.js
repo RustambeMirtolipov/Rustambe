@@ -323,14 +323,101 @@
       case "3DFACE": case "SOLID": { const v = (e.vertices || []).map(P); if (v.length >= 3) { v.push(v[0].slice()); push({ type: "Polygon", coordinates: [v] }); } break; }
     }
   }
+  const eachPt = (c, fn) => typeof c[0] === "number" ? fn(c) : c.forEach(x => eachPt(x, fn));
+  const isReal = c => { const d = CRS.detect(c[0], c[1]); return !!d && d.kind !== "gradus"; };
+  const MAX_FEATS = 400000, SYMBOL = 30; // blok shu o'lchamdan (chizma birligi) kichik bo'lsa — shartli belgi, bitta nuqta bo'lib qoladi
+  // Obyekt → geometriya. Teskari ekstruziya (0,0,-1) — X ishorasi almashadi; INSERT — ichidagi chizma o'z joyiga yoyiladi
+  function dxfAdd(e, feats, blocks, depth = 0) {
+    if (e.inPaperSpace) return;
+    const from = feats.length;
+    if (e.type === "INSERT" && depth < 5) {
+      const b = blocks[e.name], p = e.position;
+      if (b?.entities?.length && p) {
+        const inner = [];
+        for (const x of b.entities) { try { dxfAdd(x, inner, blocks, depth + 1); } catch {} if (inner.length > MAX_FEATS) break; }
+        const a = (e.rotation || 0) * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a), sx = e.xScale || 1, sy = e.yScale || 1, bx = b.position?.x || 0, by = b.position?.y || 0;
+        const box = [Infinity, Infinity, -Infinity, -Infinity];
+        inner.forEach(g => eachPt(g.geometry.coordinates, c => {
+          const x = (c[0] - bx) * sx, y = (c[1] - by) * sy;
+          c[0] = p.x + x * cos - y * sin; c[1] = p.y + x * sin + y * cos;
+          box[0] = Math.min(box[0], c[0]); box[1] = Math.min(box[1], c[1]); box[2] = Math.max(box[2], c[0]); box[3] = Math.max(box[3], c[1]);
+        }));
+        const big = Math.hypot(box[2] - box[0], box[3] - box[1]) > SYMBOL || (!isReal([p.x, p.y]) && isReal([box[0], box[1]]));
+        if (inner.length && big && feats.length + inner.length <= MAX_FEATS) {
+          for (const g of inner) { if (g.properties.Qatlam === "0" && e.layer) g.properties.Qatlam = e.layer; g.properties.Blok ??= e.name; feats.push(g); }
+        }
+      }
+    }
+    if (feats.length === from) dxfEntity(e, feats);
+    const ez = e.extrusionDirectionZ ?? e.extrusionDirection?.z;
+    if (ez < 0 && !/^(LINE|POINT|SPLINE|MTEXT|3DFACE)$/.test(e.type)) for (let i = from; i < feats.length; i++) eachPt(feats[i].geometry.coordinates, c => { c[0] = -c[0]; });
+  }
+  // AutoCAD GEOGRAPHICLOCATION qo'yilgan bo'lsa, tizim kodi (EPSG) faylning o'zida yoziladi
+  function dxfGeoData(txt) {
+    const i = txt.search(/\n\s*0\r?\nGEODATA\r?\n/); if (i < 0) return null;
+    const xml = txt.slice(i, i + 40000).replace(/\r?\n\s*30[13]\r?\n/g, "");
+    const m = /<Alias id="(\d{4,5})" type="CoordinateSystem"/.exec(xml);
+    return m && proj4.defs("EPSG:" + m[1]) ? "EPSG:" + m[1] : null;
+  }
+  // Bir faylda haqiqiy koordinatadagi chizma bilan birga mahalliy (0,0 atrofidagi) qism ham bo'lishi mumkin (IndorCAD va b.).
+  // Ikkalasida bir xil shaklli chiziq bo'lsa, undan masshtab va siljish topilib, mahalliy qism ham joyiga qo'yiladi.
+  function fixLocal(feats, blocks) {
+    const first = c => (typeof c[0] === "number" ? c : first(c[0]));
+    const real = [], local = [];
+    feats.forEach(f => (isReal(first(f.geometry.coordinates)) ? real : local).push(f));
+    if (!real.length || !local.length) return { feats, warn: [] };
+    // shakl belgisi: birinchi nuqtadan nisbiy siljishlar (o'lchamga bo'lingan)
+    const shape = vs => {
+      let L = 0; for (let i = 1; i < vs.length; i++) L += Math.hypot(vs[i].x - vs[i - 1].x, vs[i].y - vs[i - 1].y);
+      return L > 0 ? { L, key: vs.length + ":" + vs.slice(1).map(v => Math.round((v.x - vs[0].x) / L * 1e4) + "," + Math.round((v.y - vs[0].y) / L * 1e4)).join(";") } : null;
+    };
+    const polys = es => (es || []).filter(e => /POLYLINE$/.test(e.type) && e.vertices?.length >= 5).map(e => ({ v: e.vertices, ...shape(e.vertices) })).filter(o => o.key);
+    const known = new Map(), loc = [];
+    const all = [].concat(...Object.keys(blocks).filter(k => k).map(k => polys(blocks[k].entities || [])));
+    // dastlab asosiy chizmadagi (blocks[""]) haqiqiy chiziqlar, bloklardagisi emas — eski nusxa bo'lishi mumkin
+    polys(blocks[""]).forEach(o => isReal([o.v[0].x, o.v[0].y]) && !known.has(o.key) && known.set(o.key, o));
+    all.forEach(o => { if (!isReal([o.v[0].x, o.v[0].y]) && known.has(o.key)) loc.push(o); });
+    const pts = new Set(), id = (x, y) => Math.round(x * 100) + "_" + Math.round(y * 100);
+    local.forEach(f => eachPt(f.geometry.coordinates, c => pts.add(id(c[0], c[1]))));
+    let best = null;
+    for (const o of loc) { // mahalliy qism bilan umumiy uchlari bor nusxa — o'sha tizimda chizilgan
+      const n = o.v.filter(v => pts.has(id(v.x, v.y))).length;
+      if (n && (!best || n > best.n)) { const k = known.get(o.key), s = k.L / o.L; best = { n, s, dx: k.v[0].x - o.v[0].x * s, dy: k.v[0].y - o.v[0].y * s }; }
+    }
+    if (best) {
+      const box = [Infinity, Infinity, -Infinity, -Infinity];
+      real.forEach(f => eachPt(f.geometry.coordinates, c => { box[0] = Math.min(box[0], c[0]); box[1] = Math.min(box[1], c[1]); box[2] = Math.max(box[2], c[0]); box[3] = Math.max(box[3], c[1]); }));
+      const m = 0.1 * Math.max(box[2] - box[0], box[3] - box[1]), T = c => [c[0] * best.s + best.dx, c[1] * best.s + best.dy];
+      const inside = local.filter(f => { const [x, y] = T(first(f.geometry.coordinates)); return x > box[0] - m && x < box[2] + m && y > box[1] - m && y < box[3] + m; });
+      if (inside.length >= local.length * 0.9) {
+        inside.forEach(f => eachPt(f.geometry.coordinates, c => { [c[0], c[1]] = T(c); }));
+        const drop = local.length - inside.length, put = new Set(inside);
+        return { feats: drop ? feats.filter(f => put.has(f) || isReal(first(f.geometry.coordinates))) : feats,
+          warn: [`mahalliy koordinatadagi ${inside.length} ta obyekt ham joyiga qo'yildi`].concat(drop ? [`${drop} ta obyektning joyi noma'lum — ko'rsatilmadi`] : []) };
+      }
+    }
+    return { feats: real, warn: [`mahalliy koordinatadagi ${local.length} ta obyekt (ramka, shtamp yoki to'r) joyi noma'lum — ko'rsatilmadi`] };
+  }
   async function readDxf(f, name) {
     await needDxf();
     const txt = decodeText(new Uint8Array(await f.buf()));
     let d;
     try { d = new DxfParser().parseSync(txt); } catch (e) { throw new Error("DXF o'qilmadi (" + (e.message || e) + "). AutoCAD'da ASCII DXF qilib saqlang"); }
-    const feats = [];
-    (d.entities || []).forEach(e => { try { dxfEntity(e, feats); } catch {} });
-    const r = vecResult(name, { type: "FeatureCollection", features: feats }, { fmt: "DXF", splitBy: "Qatlam" });
+    const blocks = d.blocks || {}, ents = d.entities || [];
+    let feats = [];
+    ents.forEach(e => { try { dxfAdd(e, feats, blocks); } catch {} });
+    feats = feats.filter(g => { let ok = true; eachPt(g.geometry.coordinates, c => { if (!isFinite(c[0]) || !isFinite(c[1])) ok = false; }); return ok; });
+    // Chizma millimetrda bo'lsa (koordinatalar 1000 marta katta) — metrga
+    const first = c => (typeof c[0] === "number" ? c : first(c[0]));
+    const heads = feats.map(g => first(g.geometry.coordinates)), warn = [];
+    if (heads.length && !heads.some(isReal) && heads.filter(c => isReal([c[0] / 1000, c[1] / 1000])).length > heads.length / 2) {
+      feats.forEach(g => eachPt(g.geometry.coordinates, c => { c[0] /= 1000; c[1] /= 1000; }));
+      warn.push("chizma millimetrda — metrga o'tkazildi");
+    }
+    const fx = fixLocal(feats, { ...blocks, "": ents });
+    const r = vecResult(name, { type: "FeatureCollection", features: fx.feats }, { fmt: "DXF", splitBy: "Qatlam", warn: warn.concat(fx.warn) });
+    const epsg = dxfGeoData(txt);
+    if (epsg) r.epsg = epsg;
     return r;
   }
 
