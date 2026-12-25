@@ -1,11 +1,11 @@
 /* Yengil qatlam: katta .shp / .gdb brauzerni qotirmasligi uchun.
-   - fayl bo'laklab (oqim bilan) o'qiladi, .dbf dan faqat kerakli 6 ta ustun olinadi (viloyat, tuman, mahalla, mahalla ID, maydon, yer turi);
+   - fayl bo'laklab (oqim bilan) o'qiladi, .dbf dan faqat kerakli 7 ta ustun olinadi (viloyat, tuman, mahalla, mahalla ID, maydon, yer turi, foydalanish turi);
    - geometriya ixcham massivlarda turadi (EPSG:3857, 1 sm aniqlik), har obyekt uchun alohida OpenLayers obyekti yaratilmaydi;
    - xaritada faqat ekrandagi qism plitkalab chiziladi.
    Shaxsiy ma'lumot ustunlari (F.I.Sh., manzil va h.k.) umuman o'qilmaydi. */
 (function () {
   "use strict";
-  const AREA = "Maydon, m²", AREA_GA = "Maydon, ga";
+  const AREA = "Maydon, m²", AREA_GA = "Maydon, ga", USE = "Foydalanish turi";
   // Ustun nomi bo'yicha tanlash (.dbf da nom 10 belgigacha qisqargan bo'ladi). Birinchi mos kelgan naqsh ustun turadi.
   const CODE = /(^|_)(id|kod|code|cod)\d*$|kod|code/i;
   const WANT = [
@@ -15,6 +15,7 @@
     { label: "Mahalla ID", re: [/(mahalla|mfy|маҳалла|махалла|мфй).*(id|kod|code|код)/i, /(id|kod|code|код).*(mahalla|mfy)/i] },
     { label: AREA, re: [/^yer_may/i, /maydon|майдон|площад|plosh|^area/i], not: /shape|qurilish|bino/i, num: true },
     { label: "Yer turi", re: [/^yer_?tur/i, /yer.?toifa|land_?(type|use|cat)|toifa|kateg|категор/i, /^foy_?tur/i, /^(turi?|type|вид|тип)$/i] },
+    { label: USE, re: [/^foy_?tur/i, /foydalan|naznach|назнач|maqsad|мақсад|land_?use|purpose|(vid|вид).?(isp|исп)/i], not: CODE }, // Yer hisoboti toifani shu ustundan aniqlaydi
   ];
   // names → { label: ustun nomi }
   function pickFields(names) {
@@ -27,7 +28,7 @@
     return out;
   }
   const isArea = l => l === AREA || l === AREA_GA;
-  const missing = pick => WANT.map(w => w.label).filter(l => !(l in pick) && !(l === AREA && AREA_GA in pick));
+  const missing = pick => WANT.map(w => w.label).filter(l => !(l in pick) && l !== USE && !(l === AREA && AREA_GA in pick));
 
   // O'sadigan tipli massiv
   class Grow {
@@ -146,9 +147,19 @@
       for (const h of holes) { const k = polys.findIndex(p => inside(h[0], p)); k >= 0 ? ps[k].push(h) : ps.push([h]); }
       return ps.length === 1 ? new ol.geom.Polygon(ps[0]) : new ol.geom.MultiPolygon(ps);
     }
-    // Yer yuzasidagi haqiqiy maydon (m²), bir marta hisoblanadi
+    // Yer yuzasidagi haqiqiy maydon (m²): ol.sphere.getArea bilan bir xil formula, OpenLayers geometriyasi yaratilmasdan
+    area(i) {
+      if (this.type[i] !== PG) return 0;
+      const xy = this.xy, K = 637813700, R = 6371008.8; let sum = 0;
+      for (let r = this.r0(i); r < this.fEnd[i]; r++) {
+        const s = this.v0(r), e = this.rEnd[r]; if (e - s < 3) continue;
+        let x1 = xy[2 * e - 2], z1 = Math.tanh(xy[2 * e - 1] / K);
+        for (let v = s; v < e; v++) { const x2 = xy[2 * v], z2 = Math.tanh(xy[2 * v + 1] / K); sum += (x2 - x1) / K * (2 + z1 + z2); x1 = x2; z1 = z2; }
+      }
+      return Math.abs(sum * R * R / 2);
+    }
     areas() {
-      if (!this._a) { const a = this._a = new Float64Array(this.n); for (let i = 0; i < this.n; i++) if (this.type[i] === PG) a[i] = Math.abs(ol.sphere.getArea(this.geometry(i))); }
+      if (!this._a) { const a = this._a = new Float64Array(this.n); for (let i = 0; i < this.n; i++) a[i] = this.area(i); }
       return this._a;
     }
     /* ---------- Filtr: viloyat / tuman ---------- */
@@ -347,7 +358,7 @@
     getProperties() { return this.L.props(this.i); }
     getGeometry() { return this.L.geometry(this.i); }
     getId() { return this.i + 1; }
-    area() { return this.L.areas()[this.i]; }
+    area() { return this.L._a ? this.L._a[this.i] : this.L.area(this.i); }
     hits(ext) { const b = this.L.box, o = 4 * this.i; return b[o] <= ext[2] * 100 && b[o + 2] >= ext[0] * 100 && b[o + 1] <= ext[3] * 100 && b[o + 3] >= ext[1] * 100; }
   }
 
