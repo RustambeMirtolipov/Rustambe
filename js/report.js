@@ -1,5 +1,6 @@
 /* "Yer hisoboti" bo'limi (chap panel): 8 ta yer toifasi bo'yicha jamlanma, tepadagi HAMMA qatlamlardan o'zi yig'iladi.
-   Manbalar: chizilgan poligonlar va yuklanadigan guruhlardagi qatlamlar (Import, QX kartasi, ortofotoplan, UZKAD, xizmatlar).
+   Manbalar: chizilgan poligonlar va yuklangan vektor qatlamlardagi poligonlar (SHP, GDB, KML…). Rastr (ortofotoplan,
+   skaner karta), nuqta va chiziqlar kirmaydi. Toifasi aniqlanmagan maydon alohida ko'rsatiladi, jamiga qo'shilmaydi.
    Obyekt toifasi navbati: o'z "Yer toifasi" xossasi → qatlamga qo'lda berilgan toifa → ustun qiymati (foy_turi, yer_turi…)
    → qatlam nomi yoki guruhi → "Toifasi aniqlanmagan". Matnni toifaga o'girish qoidalari — js/toifa.js.
    Bir xil uchastka bir necha qatlamda bo'lsa (markazi 0,5 m, maydoni 2 % ichida) bir marta sanaladi.
@@ -34,7 +35,7 @@
       for (const it of sec.items) {
         if (it.shadow || it.srcOff) continue;
         const key = keyOf(sec, it), srcs = it.lt ? [] : srcsOf(it);
-        out.push({ sec, it, key, srcs, raster: !it.lt && !srcs.length, link: links[key] });
+        if (it.lt || srcs.length) out.push({ sec, it, key, srcs, link: links[key] });
       }
     }
     return out;
@@ -74,9 +75,17 @@
   }
   const put = (S, i, x, y, a, r) => { const n = S.n++; S.x[n] = x; S.y[n] = y; S.a[n] = a; S.t[n] = r.t; S.lv[n] = r.lv; S.v[n] = r.v; S.id[n] = i; };
 
+  // Nomidan topilgan ustunlar toifani bermasa — qiymatlariga qarab yana bitta ustun izlanadi
+  function withSniff(all, cols, rowsOf) {
+    const rows = rowsOf(all);
+    if (cols.some(c => AI.share(rows, all.indexOf(c), G.lat) > 0.3)) return cols;
+    const k = AI.sniff(all, rows, G.lat);
+    return k && !cols.includes(k) ? [k, ...cols] : cols;
+  }
   async function scanLite(L) {
     const lt = L.it.lt, S = { L, vals: [], other: 0 }, m = lt.mask;
-    const names = AI.columns(lt.cols.filter(c => c.vals).map(c => c.label), G.lat).filter(n => n !== TK), cols = names.map(n => lt.cols.find(c => c.label === n));
+    const txt = lt.cols.filter(c => c.vals), step = Math.max(1, Math.floor(lt.n / 2000));
+    const names = withSniff(txt.map(c => c.label), AI.columns(txt.map(c => c.label), G.lat), () => { const o = []; for (let i = 0; i < lt.n; i += step) o.push(txt.map(c => c.vals[c.idx[i]])); return o; }), cols = names.map(n => lt.cols.find(c => c.label === n));
     const own = lt.cols.find(c => c.label === TK && c.vals), ty = typer(S, names, L.it.title, L.sec.id);
     alloc(S, lt.shown);
     // matn o'rniga qiymat raqamlari bo'yicha eslab qolinadi — millionlab obyektda tez ishlaydi
@@ -99,8 +108,8 @@
   }
   async function scanFeats(L, fs, def) {
     const S = { L, vals: [], other: 0, fs }, keys = new Set();
-    for (const f of fs.slice(0, 500)) for (const k in f.getProperties()) if (k !== "geometry" && k !== TK && !k.startsWith("__")) keys.add(k);
-    const cols = def == null ? AI.columns([...keys], G.lat) : [], ty = typer(S, cols, L ? L.it.title : "", L?.sec.id, def);
+    for (const f of fs.slice(0, 500)) for (const k in f.getProperties()) if (k !== "geometry" && !k.startsWith("__")) keys.add(k);
+    const cols = def == null ? withSniff([...keys], AI.columns([...keys], G.lat), k => fs.slice(0, 2000).map(f => k.map(n => f.get(n)))) : [], ty = typer(S, cols, L ? L.it.title : "", L?.sec.id, def);
     alloc(S, fs.length);
     for (let i = 0; i < fs.length; i++) {
       if (!(i & 63) && tired()) { await rest(); progress(i, fs.length); }
@@ -116,16 +125,9 @@
   /* ---------- 2-qadam: jamlash va takrorlarni chiqarib tashlash ---------- */
   async function build() {
     slice = performance.now();
-    const Ls = layers(), use = [], out = [], ras = new Map(), def = G.toifaDefault();
+    const Ls = layers(), use = [], out = [], def = G.toifaDefault();
     const R = CAT.map(() => ({ n: 0, a: 0, src: [] }));
     for (const L of Ls) {
-      if (L.raster) {
-        if (L.link === "x") { out.push({ L, why: "hisobga olinmasin deb belgilangan" }); continue; }
-        const t = L.link ?? (L.sec.id === "qx" ? 0 : null);
-        if (t != null && TOIFA[t]) R[t].src.push({ kind: "raster", title: L.it.title, sec: L.sec.title, how: L.link != null ? "link" : "name", L });
-        else (ras.get(L.sec.id) || ras.set(L.sec.id, { sec: L.sec, Ls: [] }).get(L.sec.id)).Ls.push(L);
-        continue;
-      }
       if (L.link === "x") { out.push({ L, why: "hisobga olinmasin deb belgilangan" }); continue; }
       if (L.link == null && !L.it.rec?.ws && AI.building(L.it.title, G.lat)) { out.push({ L, why: "bino qatlami, yer maydoniga qo'shilmaydi" }); continue; }
       const sig = sigOf(L); let c = scans.get(L.it);
@@ -136,7 +138,7 @@
         scans.set(L.it, c = { sig, S });
       }
       c.S.L = L;
-      if (!c.S.n) { out.push({ L, why: c.S.other ? `poligon yo'q (${c.S.other} ta nuqta/chiziq)` : "obyekt yo'q" }); continue; }
+      if (!c.S.n) continue; // faqat nuqta yoki chiziq — maydoni yo'q
       use.push(c.S);
     }
     const mine = (G.polyApi?.polys() || []).filter(f => f.get(PARENT) == null);
@@ -177,7 +179,7 @@
       }
     }
     for (const S of use) if (S.L && S.dup === S.n) out.push({ L: S.L, why: "hammasi boshqa qatlamlarda bor (takror)" });
-    return { R, use, out, ras: [...ras.values()], dup, dupA, total: R.reduce((s, r) => s + r.a, 0) };
+    return { R, use, out, dup, dupA, total: R.reduce((s, r, i) => i === NONE ? s : s + r.a, 0) };
   }
 
   /* ---------- Yangilanish navbati: o'zgarish bo'lsa bir marta, hisob ketayotgan bo'lsa tugagach yana ---------- */
@@ -186,7 +188,7 @@
     const now = performance.now(); if (now - shown < 300) return; shown = now;
     const el = wrap.querySelector(".rp-busy"); if (el) el.textContent = `${status}… ${n ? Math.floor(k / n * 100) + "%" : ""}`;
   }
-  const allSig = () => JSON.stringify([drawRev, G.toifaDefault(), layers().map(L => [L.key, L.it.title, L.link ?? null, L.raster || sigOf(L)])]);
+  const allSig = () => JSON.stringify([drawRev, G.toifaDefault(), layers().map(L => [L.key, L.it.title, L.link ?? null, sigOf(L)])]);
   async function run() {
     if (busy) { again = true; return; }
     const sig = allSig(); if (sig === lastSig) return;
@@ -213,39 +215,40 @@
   const editBtn = (L, cls = "") => `<button type="button" class="rp-e ${cls}" data-ract="link" data-key="${esc(L.key)}" title="Qatlam toifasini o'zgartirish" aria-label="${esc(L.it.title)}: toifasini o'zgartirish">${IEDIT}</button>`;
 
   function srcRow(s, i, k) {
-    const how = howOf(s, i), v = s.kind === "raster" ? "rastr" : `${num(s.n)} ta · ${fmtA(s.a)}`;
+    const how = howOf(s, i), v = `${num(s.n)} ta · ${fmtA(s.a)}`;
     return `<div class="rp-src" data-i="${i}" data-k="${k}">
       <span class="rp-st" title="${esc([s.title, s.sec, how].filter(Boolean).join(" · "))}">${esc(s.title)}<small>${esc([v, s.how === "col" ? "" : how].filter(Boolean).join(" · "))}</small></span>
       <button type="button" data-ract="zoom" title="Xaritada ko'rsatish" aria-label="Xaritada ko'rsatish">${IZOOM}</button>${s.L ? editBtn(s.L) : ""}</div>`;
   }
   function outRows(C) {
-    const n = C.out.length + C.ras.reduce((s, r) => s + r.Ls.length, 0);
+    const n = C.out.length;
     if (!n && !C.dup) return "";
     const isOpen = open.has("out");
     return `<div class="rp-t rp-out ${isOpen ? "" : "collapsed"}" style="--tc:transparent">
       <button type="button" class="rp-h" data-ract="open" data-i="out" aria-expanded="${isOpen}">${CARET}<span class="rp-n">Hisobga kirmaganlar</span><span class="rp-v"><small>${n ? num(n) + " qatlam" : ""}${n && C.dup ? ", " : ""}${C.dup ? "takrorlar" : ""}</small></span></button>
       ${isOpen ? `<div class="rp-body">${C.dup ? `<div class="rp-src"><span class="rp-st">Takror uchastkalar<small>${num(C.dup)} ta · ${fmtA(C.dupA)} · bir marta sanaldi</small></span></div>` : ""}
-        ${C.ras.map(r => `<div class="rp-src"><span class="rp-st">${esc(r.sec.title)}<small>${num(r.Ls.length)} ta surat · toifa ma'lumoti yo'q</small></span></div>`).join("")}
         ${C.out.map(o => `<div class="rp-src"><span class="rp-st" title="${esc(o.L.it.title)} · ${esc(o.why)}">${esc(o.L.it.title)}<small>${esc(o.why)}</small></span>${editBtn(o.L)}</div>`).join("")}</div>` : ""}</div>`;
   }
   function render() {
-    const C = last || { R: CAT.map(() => ({ n: 0, a: 0, src: [] })), out: [], ras: [], dup: 0, total: 0 };
+    const C = last || { R: CAT.map(() => ({ n: 0, a: 0, src: [] })), out: [], dup: 0, total: 0 };
     const rows = C.R.map((r, i) => {
       if (i === NONE && !r.n) return "";
+      const some = i === NONE;
       const t = CAT[i], isOpen = open.has(String(i)), pct = C.total ? r.a / C.total * 100 : 0;
       const body = isOpen ? `<div class="rp-body">${r.src.length ? r.src.map((s, k) => srcRow(s, i, k)).join("") : `<p class="hint">Bu toifada ma'lumot yo'q.</p>`}</div>` : "";
       return `<div class="rp-t ${isOpen ? "" : "collapsed"}" style="--tc:${t.color}">
-        <button type="button" class="rp-h" data-ract="open" data-i="${i}" aria-expanded="${isOpen}" title="${esc(t.name)}${r.n ? `: ${num(r.n)} ta obyekt, ${fmtA(r.a)}${C.total ? `, ${pct.toFixed(1)} %` : ""}` : ""}">${CARET}<i></i><span class="rp-n">${i === NONE ? "" : i + 1 + ". "}${esc(t.short)}</span>
+        <button type="button" class="rp-h" data-ract="open" data-i="${i}" aria-expanded="${isOpen}" title="${esc(t.name)}${r.n ? `: ${num(r.n)} ta obyekt, ${fmtA(r.a)}${C.total && !some ? `, ${pct.toFixed(1)} %` : some ? " (jamiga qo'shilmagan)" : ""}` : ""}">${CARET}<i></i><span class="rp-n">${i === NONE ? "" : i + 1 + ". "}${esc(t.short)}</span>
           <span class="rp-v">${r.n ? `${fmtA(r.a)} <small>· ${num(r.n)}</small>` : "<small>—</small>"}</span></button>${body}</div>`;
-    }).join("");
+    });
     wrap.innerHTML = `<div class="group ${collapsed ? "collapsed" : ""}">
       <div class="g-head" data-ract="toggle" role="button" tabindex="0" aria-expanded="${!collapsed}">${CARET}
         <span class="g-icon" style="background:#2e7d32">YH</span><span class="g-title">Yer hisoboti</span><span class="g-count">${C.total ? fmtA(C.total) : busy ? "…" : ""}</span>
         <button class="g-up rp-xl" data-ract="xlsx" title="Yer hisobotini Excel'ga yuklab olish" aria-label="Excel'ga yuklab olish"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3v11m0 0-4-4m4 4 4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></div>
       <div class="g-body">
         ${busy ? `<p class="hint rp-busy" role="status">${esc(status)}…</p>` : ""}
-        <div class="rp-list">${rows}</div>
+        <div class="rp-list">${rows.slice(0, NONE).join("")}</div>
         <div class="rp-tot"><span>Jami</span><b>${fmtA(C.total)}</b></div>
+        ${rows[NONE]}
         ${outRows(C)}
       </div></div>`;
   }
@@ -281,12 +284,13 @@
       if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("lib/vendor/xlsx-0.20.3.full.min.js"); }
       const d = new Date(), date = d.toLocaleDateString("uz-UZ");
       const s1 = [["Yer hisoboti (yer toifalari bo'yicha)"], [`Sana: ${date}`], [], ["№", "Yer toifasi", "Obyektlar soni", "Maydon, m²", "Maydon, ga", "Ulushi, %"]]
-        .concat(C.R.map((r, i) => i === NONE && !r.n ? null : [no(i), CAT[i].name, r.n, m2(r.a), ga(r.a), C.total ? +(r.a / C.total * 100).toFixed(2) : 0]).filter(Boolean))
-        .concat([["", "Jami", C.R.reduce((s, r) => s + r.n, 0), m2(C.total), ga(C.total), C.total ? 100 : 0]]);
-      if (C.dup) s1.push([], ["", "Takror uchastkalar (bir marta sanaldi, jamiga qo'shilmagan)", C.dup, m2(C.dupA), ga(C.dupA)]);
+        .concat(C.R.map((r, i) => i === NONE ? null : [no(i), CAT[i].name, r.n, m2(r.a), ga(r.a), C.total ? +(r.a / C.total * 100).toFixed(2) : 0]).filter(Boolean))
+        .concat([["", "Jami", C.R.reduce((s, r, i) => i === NONE ? s : s + r.n, 0), m2(C.total), ga(C.total), C.total ? 100 : 0]]);
+      if (C.R[NONE].n || C.dup) s1.push([]);
+      if (C.R[NONE].n) s1.push(["", "Toifasi aniqlanmagan (jamiga qo'shilmagan)", C.R[NONE].n, m2(C.R[NONE].a), ga(C.R[NONE].a)]);
+      if (C.dup) s1.push(["", "Takror uchastkalar (bir marta sanaldi, jamiga qo'shilmagan)", C.dup, m2(C.dupA), ga(C.dupA)]);
       const s2 = [["Toifa №", "Yer toifasi", "Manba", "Guruh", "Qanday aniqlandi", "Obyektlar soni", "Maydon, m²", "Maydon, ga"]];
-      C.R.forEach((r, i) => r.src.forEach(s => s2.push([no(i), CAT[i].name, s.title, s.sec || "Poligonlar", howOf(s, i), ...(s.kind === "raster" ? ["rastr", "", ""] : [s.n, m2(s.a), ga(s.a)])])));
-      C.ras.forEach(r => s2.push(["", "Hisobga kirmagan", `${r.Ls.length} ta surat`, r.sec.title, "toifa ma'lumoti yo'q", "rastr", "", ""]));
+      C.R.forEach((r, i) => r.src.forEach(s => s2.push([no(i), CAT[i].name, s.title, s.sec || "Poligonlar", howOf(s, i), s.n, m2(s.a), ga(s.a)])));
       C.out.forEach(o => s2.push(["", "Hisobga kirmagan", o.L.it.title, o.L.sec.title, o.why, "", "", ""]));
       // Tekshirish uchun: fayldagi qaysi yozuv qaysi toifaga olingani
       const s4 = [["Qatlam", "Ustun", "Fayldagi yozuv", "Olingan toifa", "Obyektlar soni", "Maydon, ga"]];
