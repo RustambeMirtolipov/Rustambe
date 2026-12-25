@@ -22,7 +22,7 @@ Papkani yuklab oling va `index.html` ni Chrome/Edge da oching. Internet kerak (f
 - .prj bo'lsa — o'sha tizimdan WGS-84 ga; bo'lmasa — koordinataga qarab taxmin + tanlash oynasi
 - Krasovskiy (SK-42) .prj da datum parametri yo'q bo'lsa — umumiy SK-42→WGS-84 parametrlari qo'yiladi
 - UZKAD: .shp maydon bo'yicha (masalan "tur") ichki qatlamlarga ajratiladi
-- Obyekt ustiga bosilganda atributlar; kursor koordinatasi (gradus va DMS); koordinataga o'tish
+- Obyekt ustiga bosilganda atributlar; ikki marta bosilganda shu nuqtadagi hamma obyektlar, ularning guruhi/qatlami/ichki qatlami, ma'lumotlari, hudud (viloyat, tuman, MFY), ortofotoplan va koordinata; kursor koordinatasi (gradus va DMS); koordinataga o'tish
 - .dbf kodirovkasi: .cpg bo'lmasa UTF-8 yoki windows-1251 avtomatik
 
 ## Cheklovlar (keyingi bosqichlar uchun)

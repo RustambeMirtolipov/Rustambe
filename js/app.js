@@ -1328,7 +1328,7 @@
   /* ---------- Obyekt ma'lumoti (popup) ---------- */
   const popup = new ol.Overlay({ element: $("popup"), autoPan: { animation: { duration: 250 } } });
   map.addOverlay(popup);
-  $("popupClose").onclick = () => { $("popup").classList.remove("open"); popup.setPosition(undefined); };
+  $("popupClose").onclick = () => { $("popup").classList.remove("open"); popup.setPosition(undefined); clearPick(); };
   map.on("singleclick", e => {
     if (window.geoportal?.busy) return; // chizish/tahrirlash paytida ma'lumot oynasi ochilmaydi
     // Avval yuklangan qatlamlar, keyin ma'muriy chegaralar
@@ -1340,12 +1340,11 @@
       map.forEachFeatureAtPixel(e.pixel, (f, l) => { all.push({ f, l }); }, { hitTolerance: 4, layerFilter: l => ADMIN.includes(l) });
       hit = all.sort((x, y) => ADMIN.indexOf(y.l) - ADMIN.indexOf(x.l))[0] || null;
     }
-    if (!hit) return; // bo'sh joy: koordinata oynasi faqat ikki marta bosilganda chiqadi
+    if (!hit) return; // bo'sh joy: koordinata va hudud ikki marta bosilganda chiqadi
     const lt = hit.l?.get("lite"), props = lt ? lt.props(hit.f.get("__i")) : hit.f.getProperties();
     if (lt && !lt.full) {
       // Faylda yo'q ustunlar: maydon geometriyadan, viloyat/tuman/MFY ma'muriy chegaradan
-      const i = hit.f.get("__i");
-      if (props[LITE.AREA] == null && props[LITE.AREA_GA] == null && lt.type[i] === 2) props[LITE.AREA] = Math.abs(ol.sphere.getArea(lt.geometry(i))).toFixed(2) + " (hisoblangan)";
+      liteArea(lt, hit.f.get("__i"), props);
       const no = [["Viloyat", "viloyat"], ["Tuman", "tuman"], ["Mahalla (MFY)", "mfy"]].filter(([k]) => props[k] == null);
       if (no.length) adminLookup(e.coordinate).then(a => {
         if (popup.getPosition() !== e.coordinate) return;
@@ -1353,20 +1352,91 @@
         $("popupBody").querySelector("table").innerHTML = LITE.WANT.concat(LITE.AREA_GA).filter(k => props[k] != null).map(k => `<tr><td>${esc(k)}</td><td>${esc(props[k])}</td></tr>`).join("");
       });
     }
-    const rows = Object.entries(props).filter(([k, v]) => k !== "geometry" && !k.startsWith("__") && typeof v !== "object")
-      .map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
-    popupLL = null;
-    $("popupBody").innerHTML = `<h4>${esc(hit.l?.get("title") || "Obyekt")}</h4><table>${rows || "<tr><td>Atribut yo'q</td></tr>"}</table>`;
+    popupLL = null; clearPick();
+    $("popupBody").innerHTML = `<h4>${esc(hit.l?.get("title") || "Obyekt")}</h4><table>${propRows(props)}</table>`;
     $("popup").classList.add("open");
     popup.setPosition(e.coordinate);
   });
 
-  // Ikki marta bosish: nuqta koordinatasi oynasi (xarita kattalashmaydi). Chizish/tahrirlashda tegilmaydi.
+  const propRows = props => Object.entries(props).filter(([k, v]) => k !== "geometry" && !k.startsWith("__") && typeof v !== "object")
+    .map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") || "<tr><td>Atribut yo'q</td></tr>";
+  function liteArea(lt, i, props) {
+    if (props[LITE.AREA] == null && props[LITE.AREA_GA] == null && lt.type[i] === 2) props[LITE.AREA] = Math.abs(ol.sphere.getArea(lt.geometry(i))).toFixed(2) + " (hisoblangan)";
+  }
+
+  /* ---------- Ikki marta bosish: shu nuqtadagi obyektlar qaysi qatlamga tegishli, ma'lumotlari, hudud va koordinata ---------- */
+  const pickHl = new ol.layer.Vector({ zIndex: 49, source: new ol.source.Vector(), style: new ol.style.Style({
+    stroke: new ol.style.Stroke({ color: "#e0115f", width: 3.5 }), fill: new ol.style.Fill({ color: "rgba(224,17,95,.12)" }),
+    image: new ol.style.Circle({ radius: 8, stroke: new ol.style.Stroke({ color: "#e0115f", width: 3 }) }) }) });
+  pickHl.set("noHit", true);
+  map.addLayer(pickHl);
+  let picks = [];
+  function clearPick() { picks = []; pickHl.getSource().clear(); }
+  function showPick(p) {
+    pickHl.getSource().clear();
+    const g = p && (p.lt ? p.lt.geometry(p.i) : p.f.getGeometry());
+    if (g) pickHl.getSource().addFeature(new ol.Feature(g));
+  }
+  // Xarita qatlami → paneldagi o'rni: guruh, qatlam va (bo'lsa) ichki qatlam
+  function layerPath(l) {
+    for (const sec of sections) for (const it of sec.items) {
+      if (it.layer === l) return { sec: sec.title, name: it.title };
+      const c = it.children?.find(c => c.layer === l);
+      if (c) return { sec: sec.title, name: it.title, sub: c.key || "(bo'sh)" };
+    }
+    return { sec: "", name: l?.get("title") || "Obyekt" };
+  }
+  function objectsAt(e) {
+    const out = [], far = new Set(), seen = new Set(), adm = [];
+    map.forEachFeatureAtPixel(e.pixel, (f, l) => {
+      if (ADMIN.includes(l)) { adm.push({ f, l }); return; }
+      if (f.get("__agg")) { far.add(l); return; }
+      const lt = l.get("lite"), i = lt ? f.get("__i") : null, key = lt ? ol.util.getUid(l) + ":" + i : f; // plitka chetida bitta obyekt ikki marta chiqadi
+      if (!seen.has(key)) { seen.add(key); out.push({ f, l, lt, i }); }
+    }, { hitTolerance: 4, layerFilter: l => l !== mark && !l.get("noHit") });
+    // Poligonlardan nuqta ichida turgani olinadi; yonidagi qo'shnisi (4 px ichida) bittasi, faqat boshqasi bo'lmasa
+    const near = o => { const g = o.lt ? o.lt.geometry(o.i) : o.f.getGeometry(); return /Polygon/.test(g?.getType()) ? !g.intersectsCoordinate(e.coordinate) : null; };
+    const side = out.map(near);
+    const nb = side.includes(false) ? -1 : side.indexOf(true);
+    out.splice(0, out.length, ...out.filter((_, n) => side[n] !== true || n === nb));
+    // Chegaralardan faqat eng maydasi (MFY → tuman → viloyat → respublika)
+    const a = adm.sort((x, y) => ADMIN.indexOf(y.l) - ADMIN.indexOf(x.l))[0];
+    if (a) out.push(a);
+    return { objs: out, far: [...far].filter(l => !out.some(o => o.l === l)) };
+  }
+  const orthoAt = c => sections.flatMap(s => s.items).filter(it => it.rec?.kind === "raster" && !it.shadow && !it.srcOff && it.layer.getVisible() && ol.extent.containsCoordinate(it.extent, c)).map(it => it.title);
+  const MAX_PICK = 30;
   map.on("dblclick", e => {
-    if (window.geoportal?.busy) return;
-    coordPopup(e.coordinate);
-    return false;
+    if (window.geoportal?.busy) return; // chizish/tahrirlashda tegilmaydi
+    const c = e.coordinate, { objs, far } = objectsAt(e), orto = orthoAt(c);
+    clearPick(); picks = objs.slice(0, MAX_PICK);
+    const cards = picks.map((o, n) => {
+      const p = layerPath(o.l), props = { ...(o.lt ? o.lt.props(o.i) : o.f.getProperties()) };
+      if (o.lt && !o.lt.full) liteArea(o.lt, o.i, props);
+      return `<details class="pk" data-n="${n}" ${n ? "" : "open"}><summary><small>Qatlam${p.sec ? " · " + esc(p.sec.replace(/\s*\(.*/, "")) : ""}</small><b>${esc(p.name)}</b>${p.sub ? `<span>Ichki qatlam: ${esc(p.sub)}</span>` : ""}</summary><table>${propRows(props)}</table></details>`;
+    }).join("");
+    const notes = (objs.length > MAX_PICK ? [`Yana ${objs.length - MAX_PICK} ta obyekt bor — yaqinlashtirib bosing.`] : [])
+      .concat(far.map(l => `${layerPath(l).name}: obyekt ma'lumoti uchun yaqinlashtiring.`));
+    popupLL = ol.proj.toLonLat(c);
+    $("popupBody").innerHTML = `<h4>${objs.length > 1 ? `Bu nuqtada ${objs.length} ta obyekt` : objs.length ? "Obyekt ma'lumoti" : "Nuqta ma'lumoti"}</h4>${cards}${notes.map(t => `<p class="pk-n">${esc(t)}</p>`).join("")}
+      <table><tr><td>Hudud</td><td id="pkAdm">aniqlanmoqda…</td></tr>${orto.length ? `<tr><td>Ortofotoplan</td><td>${orto.map(esc).join("<br>")}</td></tr>` : ""}</table>
+      <details class="pk" ${objs.length ? "" : "open"}><summary><b>Nuqta koordinatasi</b></summary><div id="pkCoord">${coordTable(popupLL)}</div></details>`;
+    showPick(picks[0]);
+    $("popup").classList.add("open");
+    $("popup").scrollTop = 0;
+    popup.setPosition(c);
+    const cell = $("pkAdm");
+    adminLookup(c).then(a => { cell.textContent = [a.viloyat, a.tuman, a.mfy].filter(Boolean).map(lat).join(", ") || "O'zbekiston chegarasidan tashqarida"; })
+      .catch(() => { cell.textContent = "aniqlanmadi"; });
+    return false; // xarita kattalashmaydi
   });
+  // Bitta obyekt ochiq turadi va xaritada pushti bilan ajratiladi
+  $("popupBody").addEventListener("toggle", e => {
+    const d = e.target, n = d.dataset?.n;
+    if (n == null || !d.isConnected) return;
+    if (d.open) { $("popupBody").querySelectorAll("details[data-n][open]").forEach(x => { if (x !== d) x.open = false; }); showPick(picks[+n]); }
+    else if (!$("popupBody").querySelector("details[data-n][open]")) showPick(null);
+  }, true);
 
   /* ---------- Ochiladigan ro'yxat (tanlangani pushti) ---------- */
   // items: [{value, label, group?, cls?}] — tanlanganda onPick(value)
@@ -1477,7 +1547,7 @@
     $("gotoInput").placeholder = `${PH[sys][fmt]} yoki MFY, tuman, viloyat nomi`;
     $("gotoInput").title = `Koordinata (${SYS[sys].title}) yoki joy nomi: MFY, tuman, viloyat`;
     if (lastLL) showCoords(lastLL);
-    if ($("popup").classList.contains("open") && popupLL) coordPopup(ol.proj.fromLonLat(popupLL));
+    if ($("popup").classList.contains("open") && popupLL) { if ($("pkCoord")) $("pkCoord").innerHTML = coordTable(popupLL); else coordPopup(ol.proj.fromLonLat(popupLL)); }
   }
   $("sysBtn").addEventListener("click", () => openDd($("sysBtn"), Object.entries(SYS).map(([k, v]) => ({ value: k, label: v.title })), sys, v => {
     if (v === sys) return;
@@ -1493,13 +1563,16 @@
     showCoords(ol.proj.toLonLat(e.coordinate));
   });
 
-  // Bo'sh joy bosilganda: nuqta koordinatasi tanlangan tizimda, nusxalash tugmasi bilan
+  // Nuqta koordinatasi tanlangan tizimda, nusxalash tugmasi bilan
   let popupLL = null;
-  function coordPopup(coord) {
-    const ll = ol.proj.toLonLat(coord), all = fmtAll(ll), f = SYS[sys].fmts;
-    popupLL = ll;
-    $("popupBody").innerHTML = `<h4>Nuqta koordinatasi · ${SYS[sys].title}</h4><table>${Object.keys(f).map(k =>
+  function coordTable(ll) {
+    const all = fmtAll(ll), f = SYS[sys].fmts;
+    return `<table>${Object.keys(f).map(k =>
       `<tr><td>${esc(f[k])}</td><td>${esc(all[k].join(", "))}<br><button class="copy" data-copy="${esc(all.copy[k])}">Nusxalash</button></td></tr>`).join("")}</table>`;
+  }
+  function coordPopup(coord) {
+    popupLL = ol.proj.toLonLat(coord); clearPick();
+    $("popupBody").innerHTML = `<h4>Nuqta koordinatasi · ${SYS[sys].title}</h4>${coordTable(popupLL)}`;
     $("popup").classList.add("open");
     popup.setPosition(coord);
   }
