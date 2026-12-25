@@ -229,6 +229,7 @@
   // Umumiyga chiqarish (tahrirlovchi/admin)
   async function share(rec) {
     if (!canEdit()) throw new Error("Ruxsat yo'q (tahrirlovchi yoki admin bo'lishi kerak)");
+    if (rec.acl) throw new Error("bu karta faqat ruxsatli foydalanuvchilar uchun");
     if (rec.srv && rec.priv) {
       const { error } = await sb.from("layers").update({ private: false, author: name() }).eq("id", rec.srv);
       if (error) throw error;
@@ -443,11 +444,13 @@
     ok += lk;
     sweeping = false;
     if (ok) G.render();
-    if (ok || big.length) G.toast([ok && `${ok} ta qatlam serverga chiqarildi — endi hamma ko'radi`,
+    if (ok || big.length) G.toast([ok && `${ok} ta qatlam serverga chiqarildi — endi boshqalar ham ko'radi (🔒 belgilisini faqat ruxsatlilar)`,
       big.length && `50 MB dan katta, serverga sig'madi (faqat shu kompyuterda): ${big.map(esc).join(", ")}`].filter(Boolean).join("<br>"), !!big.length);
   }
 
-  // Papkadan ulangan ortofotolar: papka serverga ham ulangan bo'lsa, boshqalarga ham ko'rsatiladi (nusxa olinmaydi)
+  // Papkadan ulangan suratlar: papka serverga ham ulangan bo'lsa, boshqalarga ham ko'rsatiladi (nusxa olinmaydi).
+  // Ortofoto — hammaga. QX kartasi (xizmat xaritasi) — faqat rol berilgan foydalanuvchilarga: private + data.acl = "role"
+  // (008_role_layers.sql). U SQL ishga tushirilmagan bo'lsa, faqat egasi ko'radi — mehmonga hech qachon ochilmaydi.
   async function syncLinks() {
     if (!PC.on()) return 0;
     const its = G.sections.flatMap(s => s.items.filter(i => i.rec?.link && !i.rec.srv && !i.rec.remote));
@@ -459,12 +462,14 @@
       if (!nm) continue;
       if (!roots.has(dir)) { miss.add(dir); continue; }
       if (!await G.linkReady(it.rec)) { wait++; continue; }
-      G.toast(`Ortofotolar serverga ulanmoqda: ${++i} — <b>${esc(it.rec.name)}</b>`);
-      try { it.rec.srv = await upload(it.rec, false); it.rec.priv = false; it.rec.author = name(); await G.saveRec(it.rec); ok++; }
+      G.toast(`Suratlar serverga ulanmoqda: ${++i} — <b>${esc(it.rec.name)}</b>`);
+      const acl = it.rec.sec === "qx";
+      if (acl) it.rec.acl = "role";
+      try { it.rec.srv = await upload(it.rec, acl); it.rec.priv = acl; it.rec.author = name(); await G.saveRec(it.rec); ok++; }
       catch (e) { console.error(e); bad.push(`${it.rec.name}: ${e.message || e}`); if (e.net) break; }
     }
     if (miss.size) G.toast(`Boshqalarga ko'rinmaydigan papka: ${[...miss].map(esc).join(", ")}. Server dasturining sozlamasiga shu papkani qo'shing.`, true);
-    if (wait) G.toast(`${wait} ta ortofoto uchun papkaga ruxsat kerak — xaritadagi ruxsat tugmasini bosing.`, true);
+    if (wait) G.toast(`${wait} ta surat uchun papkaga ruxsat kerak — xaritadagi ruxsat tugmasini bosing.`, true);
     if (bad.length) G.toast(`Serverga ulanmadi: ${bad.length} ta<br>${bad.slice(0, 5).map(esc).join("<br>")}`, true);
     return ok;
   }
