@@ -78,6 +78,18 @@
     if (inE(y) && inN(x)) return { code: null, sure: false, swap: true, kind: "plain" };
     return null;
   }
+  // Namuna nuqta: tasodifiy (0,0 atrofidagi) obyektlar emas, koordinatalarning ko'pchiligi qaysi turda bo'lsa — o'shalardan.
+  // Tekis koordinata bo'lsa, "gradus"ga o'xshagan kichik sonlar (chizma ramkasi) hisobga olinmaydi.
+  function sampleOf(gj) {
+    const fs = gj.features || [], step = Math.max(1, Math.floor(fs.length / 3000)), n = new Map();
+    const first = c => (!c || typeof c[0] === "number" ? c : first(c[0]));
+    for (let i = 0; i < fs.length; i += step) {
+      const c = first(fs[i].geometry?.coordinates), d = c && detect(c[0], c[1]); if (!d) continue;
+      const k = [d.kind, d.zone, d.swap].join(), o = n.get(k) || { c: [c[0], c[1]], n: 0, deg: d.kind === "gradus" };
+      o.n++; n.set(k, o);
+    }
+    return [...n.values()].sort((a, b) => a.deg - b.deg || b.n - a.n)[0]?.c || null;
+  }
   // X va Y o'rnini almashtirish (joyida)
   function swapXY(gj) {
     const walk = c => (typeof c[0] === "number" ? ([c[0], c[1]] = [c[1], c[0]]) : c.forEach(walk));
@@ -95,5 +107,5 @@
     return gj;
   }
 
-  window.CRS = { LIST, register, guess, detect, swapXY, geojsonToWgs, TOWGS, gkDef: gk };
+  window.CRS = { LIST, register, guess, detect, sampleOf, swapXY, geojsonToWgs, TOWGS, gkDef: gk };
 })();

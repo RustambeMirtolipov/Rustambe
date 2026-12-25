@@ -44,10 +44,11 @@ Papkani yuklab oling va `index.html` ni Chrome/Edge da oching. Internet kerak (f
 - "Import" guruhi (+ yoki xaritaga sudrab tashlash): DXF, KML, KMZ, GPX, GeoJSON, SHP/ZIP, TXT/CSV/XYZ, Excel (.xlsx/.xls/.ods)
 - TXT/Excel nuqtalari: No, X, Y, H (X — shimol, Y — sharq); sarlavha bo'lsa ustunlar nomidan, bo'lmasa tartibdan; vergul/nuqta-vergul/tab/bo'shliq; o'nlik vergul
 - DXF: LINE, (LW)POLYLINE (yoylar bilan), POINT, CIRCLE, ARC, SPLINE, TEXT/MTEXT, INSERT; AutoCAD qatlamlari bo'yicha ichki qatlamlarga ajratiladi; UTF-8 yoki windows-1251
-- Tizim va zona avtomatik: gradus, SK-42 GK (zona raqami bilan, 10–13), Web Mercator — so'ramasdan; X/Y almashgan bo'lsa tuzatiladi. Zona raqamisiz GK/UTM — tanlangan tizim va xarita markazidagi zona taklif qilinadi, tasdiqlanadi. Yonida .prj bo'lsa — undan olinadi
+- Tizim va zona avtomatik: gradus, SK-42 GK (zona raqami bilan, 10–13), Web Mercator — so'ramasdan; X/Y almashgan bo'lsa tuzatiladi. Zona raqamisiz GK/UTM (vektor) — nomzod zonalar relyef balandligi va sputnik suratidagi chetlar bilan solishtirilib, mosi so'ramasdan tanlanadi (js/locate.js); aniq farq bo'lmasa — eng ehtimolligi tanlanib, ogohlantiriladi. Yonida .prj bo'lsa — undan olinadi
 - GIS Panorama: .sit/.map papkasi (.zip) — .shd/.hdr, .sda/.dat, .sse/.sem, .rsc; tizim pasportdan (SK-42 GK zona, datum parametrlari), klassifikator nomlari bo'yicha ichki qatlamlar
 - O'qilmaydiganlar (tushuntirish chiqadi): .dwg (DXF qilib saqlang), .tab, .gdb, .lyr/.lyrx, .mxd/.aprx, .qgz/.qgs, .gpkg
 - Yuklangan qatlamlar brauzerda (IndexedDB) saqlanadi: sahifa yangilansa ham qoladi, faqat 🗑 bilan (tasdiqlab) o'chiriladi. Ko'rinish, shaffoflik va tanlangan tizim ham saqlanadi
 - Barcha xabar va so'rovlarda OK / Yopish (×) tugmasi bor; xato xabarlari OK bosilguncha turadi
 - Pastda o'ngda raqamli masshtab (1:N) — yaqinlashtirganda o'zgaradi; bosilsa standart masshtablar (1:500 … 1:5 000 000) ro'yxati
 - "O'tish" maydoni: koordinata yoki joy nomi (viloyat, tuman, MFY; lotin yoki kirill) — yozayotganda takliflar chiqadi, tanlansa hudud chegarasi pushti bilan ko'rsatiladi (data/search.js)
+- DXF: ichida mahalliy (0,0 atrofidagi) qism bo'lsa — haqiqiy qismdagi bir xil chiziq bo'yicha joyiga qo'yiladi, topilmasa ko'rsatilmaydi; bloklar yoyiladi, mm dagi chizma metrga o'tadi, AutoCAD GEOGRAPHICLOCATION tizimi o'qiladi
