@@ -174,6 +174,38 @@
   const store = { get(k, d) { try { return JSON.parse(localStorage.getItem("gp_" + k)) ?? d; } catch { return d; } },
                   set(k, v) { try { localStorage.setItem("gp_" + k, JSON.stringify(v)); } catch {} } };
   const collapsed = new Set(store.get("collapsed", ["sub:base:Boshqa manbalar", ...C.groups.filter(g => g.id !== "imp").map(g => g.id)]));
+  /* ---------- Katta qatlam filtri (viloyat → tuman). Tanlov shu brauzerda saqlanadi ---------- */
+  const fltOpen = new Set(), fltKids = new Set();
+  const vilAt = c => adm1.getSource().getFeaturesAtCoordinate(c)[0]?.get("Viloyat");
+  const fltKeys = rec => [rec.pid, rec.srv != null && "srv_" + rec.srv].filter(Boolean);
+  function fltPanel(it) {
+    const g = it.lt.groups(lat, vilAt), f = it.flt || { v: [], t: [] }, cmp = (a, b) => a.name.localeCompare(b.name, "uz");
+    const num = n => n.toLocaleString("ru-RU");
+    const rows = g.V.map((v, i) => ({ ...v, i })).sort(cmp).map(v => {
+      const on = f.v.includes(v.name), k = it.id + "|" + v.name, ts = g.T.filter(t => t.v === v.i), open = fltKids.has(k) && ts.length > 1;
+      return `<div class="flt-v"><label><input type="checkbox" data-act="fltv" data-k="${esc(v.name)}" ${on ? "checked" : ""}><span>${esc(v.name)}</span><small>${num(v.n)}</small></label>
+        ${ts.length > 1 ? `<button type="button" data-act="fltkids" data-k="${esc(v.name)}" aria-expanded="${open}" title="Tumanlar" aria-label="${esc(v.name)}: tumanlar">${icon.caret}</button>` : ""}</div>
+        ${open ? `<div class="flt-t">${ts.sort(cmp).map(t => `<label><input type="checkbox" data-act="fltt" data-k="${esc(t.key)}" data-v="${esc(v.name)}" ${f.t.includes(t.key) ? "checked" : ""}><span>${esc(t.name)}</span><small>${num(t.n)}</small></label>`).join("")}</div>` : ""}`;
+    }).join("");
+    return `<div class="opts flt"><div class="meta">${it.lt.mask ? `Ko'rsatilmoqda: <b>${num(it.lt.shown)}</b> / ${num(it.lt.n)}` : "Kerakli viloyatni belgilang. Belgilanmasa hammasi ko'rinadi."}${g.approx ? " Faylda viloyat ustuni yo'q, chegara bo'yicha taxminan ajratildi (1 km)." : ""}</div>
+      <div class="flt-l">${rows}</div>${it.lt.mask ? `<button type="button" class="linkbtn" data-act="fltclear">Filtrni tozalash</button>` : ""}</div>`;
+  }
+  function setFlt(it, f, zoom) {
+    it.flt = f.v.length ? f : null;
+    it.lt.setFilter(it.flt, lat, vilAt); it.extent = it.lt.view;
+    const all = store.get("liteFlt", {}); for (const k of fltKeys(it.rec)) { if (it.flt) all[k] = it.flt; else delete all[k]; }
+    store.set("liteFlt", all);
+    if (zoom && it.lt.shown) map.getView().fit(it.extent, { padding: [40, 40, 40, 40], maxZoom: 17, duration: 400 });
+    render(); window.GPTable?.reload?.(it);
+  }
+  function fltClick(it, t) {
+    const f = { v: [...(it.flt?.v || [])], t: [...(it.flt?.t || [])] }, k = t.dataset.k, flip = (a, x, on) => { const i = a.indexOf(x); if (on && i < 0) a.push(x); if (!on && i >= 0) a.splice(i, 1); };
+    if (t.dataset.act === "fltv") {
+      flip(f.v, k, t.checked);
+      if (!t.checked) { const g = it.lt.groups(lat, vilAt), own = new Set(g.T.filter(x => g.V[x.v].name === k).map(x => x.key)); f.t = f.t.filter(x => !own.has(x)); }
+    } else { flip(f.t, k, t.checked); if (t.checked) flip(f.v, t.dataset.v, true); }
+    setFlt(it, f, true);
+  }
   const opened = new Set(); // sozlamalari ochilgan qatlamlar
   const toggleKey = k => { collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); store.set("collapsed", [...collapsed]); render(); };
 
@@ -186,6 +218,7 @@
     gear: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
     cloud: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 19a5 5 0 0 1-.6-10A6.5 6.5 0 0 1 19 9.5a4.8 4.8 0 0 1-1 9.5H7Zm5-10-4 4h3v4h2v-4h3l-4-4Z" fill="currentColor"/></svg>',
     table: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 5h16v14H4Z M4 10h16M4 14.5h16M10 5v14" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>',
+    filter: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 5h16l-6.2 7.4V19l-3.6-2v-4.6Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
     folder: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
     plus: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2"/></svg>'
   };
@@ -203,11 +236,12 @@
     const cloud = onSrv ? `<i class="cloud-mark${priv ? " priv" : ""}" title="${priv ? "Shaxsiy: serverda, faqat sizning qurilmalaringizda" : "Umumiy qatlam (serverda)" + (it.rec.author ? " · " + esc(it.rec.author) : "")}">${priv ? "⟳" : "☁"}</i>` : "";
     const kids = it.children ? `<button data-act="kids" title="Ichki qatlamlar" aria-label="Ichki qatlamlarni yoyish" aria-expanded="${!collapsed.has(kidKey)}" class="${collapsed.has(kidKey) ? "" : "on"}">${icon.caret}</button>` : "";
     const tools = sec.radio ? (it.labelsUrl ? `<label class="lbl-tg" title="Sputnik ustida yozuvlar (joy nomlari, yo'llar)"><input type="checkbox" data-act="labels" ${baseLabels ? "checked" : ""}> Yozuvlar</label>` : "") : `<div class="i-tools">${kids}${share}
+        ${it.lt ? `<button data-act="flt" title="${it.lt.mask ? "Filtr yoqilgan: " + esc(it.flt.v.join(", ")) : "Viloyat va tuman bo'yicha filtr"}" aria-label="Filtr" aria-expanded="${fltOpen.has(it.id)}" class="${it.lt.mask || fltOpen.has(it.id) ? "on" : ""}">${icon.filter}</button>` : ""}
         ${(it.rec?.kind === "vector" || it.wfs || /^adm[123]$/.test(it.adm || "") || (child && it.layer instanceof ol.layer.Vector)) ? `<button data-act="table" title="Atribut jadvali" aria-label="Atribut jadvali">${icon.table}</button>` : ""}
         ${it.extent ? `<button data-act="zoom" title="Qatlamga yaqinlashish" aria-label="Yaqinlashish">${icon.zoom}</button>` : ""}
         ${!child ? `<button data-act="opts" title="Shaffoflik va ma'lumot" aria-label="Sozlamalar" class="${opened.has(it.id) ? "on" : ""}">${icon.gear}</button>` : ""}
         ${sec.upload && !child && !ws && (!it.rec?.remote || A?.canEdit()) ? `<button data-act="del" title="O'chirish" aria-label="O'chirish">${icon.del}</button>` : ""}</div>`;
-    const more = !sec.radio && !child && opened.has(it.id) ? `<div class="opts">${it.meta ? `<div class="meta">${esc(it.meta)}</div>` : ""}
+    const more = (it.lt && fltOpen.has(it.id) ? fltPanel(it) : "") + (!sec.radio && !child && opened.has(it.id) ? `<div class="opts">${it.meta ? `<div class="meta">${esc(it.meta)}</div>` : ""}
       ${it.adm ? `<div class="stylerow">
         <label>Rang <input type="color" value="${admSt[it.adm].color}" data-act="acolor" aria-label="Chiziq rangi"></label>
         <label>Qalinlik <input type="range" min="0.5" max="8" step="0.5" value="${admSt[it.adm].width}" data-act="awidth" aria-label="Chiziq qalinligi"><output>${admSt[it.adm].width}</output></label>
@@ -220,7 +254,7 @@
         <label>Zichlik <input type="range" min="0" max="1" step="0.05" value="${+(vs.op ?? 0.18)}" data-act="vs" data-k="op" aria-label="Zalivka zichligi"><output>${Math.round((vs.op ?? 0.18) * 100)}%</output></label>
         <button type="button" class="linkbtn" data-act="vsreset">Asl holi</button></div>` : ""}
       ${it.re ? `<div class="stylerow"><span>Tizim</span><button type="button" class="dd-btn light sm" data-act="recrs" title="Koordinata tizimini o'zgartirish">${esc(it.re.title)}</button></div>` : ""}
-      <div class="opacity">Shaffoflik <input type="range" min="0" max="1" step="0.05" value="${it.layer.getOpacity()}" data-act="op" aria-label="Shaffoflik"></div></div>` : "";
+      <div class="opacity">Shaffoflik <input type="range" min="0" max="1" step="0.05" value="${it.layer.getOpacity()}" data-act="op" aria-label="Shaffoflik"></div></div>` : "");
     return `<div class="item" data-sec="${sec.id}" data-id="${it.id}">
       <input type="${type}" name="${sec.id}" ${vis ? "checked" : ""} id="chk_${it.id}" data-act="vis">
       <label for="chk_${it.id}" title="${esc(it.title + (it.meta ? " — " + it.meta : ""))}">${sw}<span>${esc(it.title)}</span>${cloud}</label>${tools}${more}</div>`;
@@ -323,6 +357,9 @@
     if (act === "table") return window.GPTable?.open(it);
     if (act === "areset") return setAdm(it, { ...ADM_DEF[it.adm] }, true);
     if (act === "vsreset") { delete it.rec.style; it.layer.setStyle(vecStyle(it.color)); saveRec(it.rec); return render(); }
+    if (act === "flt") { fltOpen.has(it.id) ? fltOpen.delete(it.id) : fltOpen.add(it.id); return render(); }
+    if (act === "fltkids") { const k = it.id + "|" + t.dataset.k; fltKids.has(k) ? fltKids.delete(k) : fltKids.add(k); return render(); }
+    if (act === "fltclear") return setFlt(it, { v: [], t: [] }, true);
     if (act === "opts") { opened.has(it.id) ? opened.delete(it.id) : opened.add(it.id); return render(); }
     if (act === "zoom" && it.extent) map.getView().fit(it.extent, { padding: [40, 40, 40, 40], maxZoom: 19, duration: 400 });
     if (act === "recrs") {
@@ -380,6 +417,7 @@
     const t = e.target, row = t.closest(".item");
     if (!row) return;
     const { sec, it } = findItem(row.dataset.sec, +row.dataset.id || row.dataset.id);
+    if (t.dataset.act === "fltv" || t.dataset.act === "fltt") return fltClick(it, t);
     if (t.dataset.act === "adash") return setAdm(it, { dash: t.checked });
     if (t.dataset.act === "labels") {
       baseLabels = t.checked;
@@ -1028,6 +1066,8 @@
       const layer = lt.olLayer(vecStyle(rec.color, rec.style), sec.id === "uzkad" ? 25 : 20);
       layer.set("title", rec.name);
       item = { id: ++uid, title: rec.name, layer, lt, color: rec.color, extent: lt.extent, meta: `${rec.fmt ? rec.fmt + " · " : ""}${rec.title} · ${lt.n} obyekt${rec.lite ? " · ⚡ yengil" : ""}` };
+      const all = store.get("liteFlt", {}), f = fltKeys(rec).map(k => all[k]).find(Boolean);
+      if (f?.v?.length) { lt.setFilter(f, lat, vilAt); if (lt.shown) { item.flt = f; item.extent = lt.view; } else lt.setFilter(null); }
     } else if (rec.kind === "vector") {
       const feats = gjFmt.readFeatures(rec.gj);
       feats.forEach(f => f.set("__layer", rec.name, true));
@@ -1073,7 +1113,10 @@
   }
 
   // Qatlam yoqilganda/o'chirilganda ham rastrlar qayta hisoblanadi
-  { const r0 = render; render = (...a) => { const v = r0(...a); rasUpdate(); return v; }; }
+  { const r0 = render; render = (...a) => {
+    const pos = [...tree.querySelectorAll(".flt-l")].map(e => e.scrollTop); // filtr ro'yxati belgilaganda tepaga sakramasin
+    const v = r0(...a); tree.querySelectorAll(".flt-l").forEach((e, i) => { e.scrollTop = pos[i] || 0; });
+    rasUpdate(); return v; }; }
 
   // Sahifa ochilganda saqlangan qatlamlarni tiklash
   DB.all().then(async recs => {

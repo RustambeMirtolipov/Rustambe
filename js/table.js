@@ -233,5 +233,7 @@
     document.body.classList.remove("attr-open");
     document.querySelector('[data-mt="table"]')?.setAttribute("aria-pressed", "false");
   }
-  window.GPTable = { open: it => (box.hidden || it ? open(it) : close()), close };
+  // Filtr o'zgarganda ochiq jadval yangilanadi
+  const reload = it => { if (!box.hidden && cur?.layer === it.layer) { const k = sortK, d = sortDir; load(cur); sortK = k; sortDir = d; if (k) refresh(); } };
+  window.GPTable = { reload, open: it => (box.hidden || it ? open(it) : close()), close };
 }

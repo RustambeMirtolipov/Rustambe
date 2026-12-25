@@ -21,7 +21,7 @@
   const keyOf = (sec, it) => it.rec?.srv ? "srv:" + it.rec.srv : it.rec?.pid != null ? "pid:" + it.rec.pid : `${sec.id}:${it.title}`;
   function featsOf(it) {
     if (it.children) return it.children.flatMap(c => c.layer.getSource?.()?.getFeatures?.() || []);
-    if (it.lt) return it.lt.features();
+    if (it.lt) return it.lt.cols.some(c => c.label === TK) ? it.lt.visible() : { length: it.lt.shown, lt: it.lt };
     const s = it.layer.getSource?.();
     return s instanceof ol.source.Vector ? s.getFeatures() : null;
   }
@@ -48,6 +48,11 @@
     const free = [];
     for (const L of layers()) {
       if (L.raster) { if (L.t != null && R[L.t]) R[L.t].src.push({ kind: "raster", title: L.it.title, sec: L.sec.title, L }); else free.push(L); continue; }
+      if (L.fs.lt) { // katta qatlam: obyektlar birma-bir ko'rilmaydi, maydon faqat toifaga biriktirilganda hisoblanadi
+        const lt = L.fs.lt;
+        if (L.t != null && R[L.t]) { const a = lt.total(); R[L.t].n += lt.shown; R[L.t].a += a; R[L.t].src.push({ kind: "layer", title: L.it.title, sec: L.sec.title, n: lt.shown, a, get fs() { return lt.visible(); }, L }); } else free.push(L);
+        continue;
+      }
       // obyekt o'z toifasiga ega bo'lsa — o'sha toifaga; qolganlari qatlam toifasiga
       const own = new Map(); let rest = { n: 0, a: 0, fs: [] };
       L.fs.forEach(f => { const i = tIdx(f.get(TK)); const o = i >= 0 ? (own.get(i) || own.set(i, { n: 0, a: 0, fs: [] }).get(i)) : rest; o.n++; o.a += areaOf(f); o.fs.push(f); });
@@ -110,7 +115,7 @@
     if (a === "open") { const i = t.dataset.i; open.has(i) ? open.delete(i) : open.add(i); store.set("repOpen", [...open]); return render(); }
     if (a === "xlsx") { e.stopPropagation(); return exportXlsx(); }
     const row = t.closest(".rp-src");
-    if (a === "zoom" && row && last) { const s = last.R[+row.dataset.i].src[+row.dataset.k]; return zoomFs(s.fs, s.L); }
+    if (a === "zoom" && row && last) { const s = last.R[+row.dataset.i].src[+row.dataset.k]; return zoomFs(s.L?.it.lt ? null : s.fs, s.L); }
     if (!canDraw()) return G.toast("Toifaga biriktirish faqat Tahrirlovchi yoki Administratorga ruxsat etilgan.", true);
     if (a === "link" && row) return G.openDd(t, items(), null, v => { links[row.dataset.key] = +v; store.set("repLayers", links); open.add(v); store.set("repOpen", [...open]); render(); });
     if (a === "unlink" && row && last) { const s = last.R[+row.dataset.i].src[+row.dataset.k]; delete links[s.L.key]; store.set("repLayers", links); return render(); }

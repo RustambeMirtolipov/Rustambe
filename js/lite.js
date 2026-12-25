@@ -35,6 +35,16 @@
     push(v) { if (this.n === this.a.length) { const b = new this.T(this.n * 2); b.set(this.a); this.a = b; } this.a[this.n++] = v; }
     done() { return this.a.slice(0, this.n); }
   }
+  // Viloyatlar: SOATO kodi (mahalla ID boshidagi 4 raqam) va nomning turlicha yozilishi
+  const SOATO = { 1703: "Andijon", 1706: "Buxoro", 1708: "Jizzax", 1710: "Qashqadaryo", 1712: "Navoiy", 1714: "Namangan", 1718: "Samarqand", 1722: "Surxondaryo", 1724: "Sirdaryo",
+    1726: "Toshkent sh.", 1727: "Toshkent", 1730: "Farg'ona", 1733: "Xorazm", 1735: "Qoraqalpog'iston" };
+  const VILS = [[/андиж|andij|andizh/i, "Andijon"], [/бухор|buxor|bukh?ar/i, "Buxoro"], [/жиззах|джизак|ji[zs]+ax|jiz+ak|dji?zak/i, "Jizzax"], [/қашқа|кашка|qashqa|kashka/i, "Qashqadaryo"],
+    [/наво|navo/i, "Navoiy"], [/наманган|namangan/i, "Namangan"], [/самар[қк]анд|samar[qk]and/i, "Samarqand"], [/сурхон|сурхан|surxon|surkh?an/i, "Surxondaryo"], [/сирдар|сырдар|s[iy]rdar/i, "Sirdaryo"],
+    [/(то|та)шкент.*(ш\.|ш$|шаҳ|шах|город|г\.)|(г\.|город)\s*ташкент|t[oa]shkent.*(sh\.|sh$|shah|city)/i, "Toshkent sh."], [/(то|та)шкент|t[oa]shkent/i, "Toshkent"],
+    [/фар[ғг]он|ферган|farg.?.?on|fergan/i, "Farg'ona"], [/хоразм|хорезм|xorazm|k?horezm/i, "Xorazm"], [/қорақалп|каракалп|qoraq[ao]lp|karakalp/i, "Qoraqalpog'iston"]];
+  const NOVIL = "(viloyati ko'rsatilmagan)";
+  const vilName = (s, lat) => s == null || s === "" ? null : VILS.find(([re]) => re.test(s))?.[1] || lat(String(s)).trim();
+
   const PT = 0, LN = 1, PG = 2;
 
   /* ---------- Yig'uvchi: obyektlar birma-bir qo'shiladi ---------- */
@@ -102,7 +112,7 @@
     }
     // Tizim keyin qo'lda almashtirilganda: eski tizimga qaytarib, yangisidan qayta hisoblanadi
     reproject(from, to) {
-      const L = Object.assign(new Layer(), this, { _f: null, _a: null }), n = this.xy.length, s = L.src = new Float64Array(n), t = from === "EPSG:3857" ? null : proj4("EPSG:3857", from);
+      const L = Object.assign(new Layer(), this, { _f: null, _a: null, _g: null, _sf: null, mask: null, source: null }), n = this.xy.length, s = L.src = new Float64Array(n), t = from === "EPSG:3857" ? null : proj4("EPSG:3857", from);
       for (let i = 0; i < n; i += 2) { const x = this.xy[i] / 100, y = this.xy[i + 1] / 100, p = t ? t.forward([x, y]) : [x, y]; s[i] = p[0]; s[i + 1] = p[1]; }
       return L.project(to);
     }
@@ -115,7 +125,7 @@
         b[4 * i] = x0; b[4 * i + 1] = y0; b[4 * i + 2] = x1; b[4 * i + 3] = y1;
         if (x0 <= x1) { X0 = Math.min(X0, x0); Y0 = Math.min(Y0, y0); X1 = Math.max(X1, x1); Y1 = Math.max(Y1, y1); }
       }
-      this.extent = [X0 / 100, Y0 / 100, X1 / 100, Y1 / 100];
+      this.view = this.extent = [X0 / 100, Y0 / 100, X1 / 100, Y1 / 100]; this.shown = this.n;
     }
     props(i) { const o = {}; for (const c of this.cols) { const v = c.num ? c.num[i] : c.vals[c.idx[i]]; o[c.label] = v == null || Number.isNaN(v) ? null : v; } return o; }
     get(i, k) { const c = this.cols.find(c => c.label === k); if (!c) return undefined; const v = c.num ? c.num[i] : c.vals[c.idx[i]]; return v == null || Number.isNaN(v) ? null : v; }
@@ -141,6 +151,67 @@
       if (!this._a) { const a = this._a = new Float64Array(this.n); for (let i = 0; i < this.n; i++) if (this.type[i] === PG) a[i] = Math.abs(ol.sphere.getArea(this.geometry(i))); }
       return this._a;
     }
+    /* ---------- Filtr: viloyat / tuman ---------- */
+    col(label) { const m = this._pick ||= this.full ? pickFields(this.cols.map(c => c.label)) : null; const k = m ? m[label] : label; return this.cols.find(c => c.label === k && c.vals); }
+    // Obyektlarni viloyat va tumanga guruhlaydi. Nomlar turlicha yozilgan (rus, kirill, lotin) bo'lsa ham bitta viloyat bo'lib chiqadi.
+    // lat(matn) — lotinga o'girish; at([x, y]) — shu nuqtadagi viloyat nomi (ustunlar umuman bo'lmasa)
+    groups(lat, at) {
+      if (this._g) return this._g;
+      const cv = this.col("Viloyat"), ct = this.col("Tuman"), ci = this.col("Mahalla ID"), n = this.n;
+      const vil = new Uint8Array(n), tum = new Uint16Array(n), V = [], T = [], vBy = new Map(), tBy = new Map(), byName = new Map();
+      const addV = name => { let i = vBy.get(name); if (i == null) { i = V.length; V.push({ name, n: 0 }); vBy.set(name, i); } return i; };
+      const addT = (key, v, name) => { let i = tBy.get(key); if (i == null) { i = T.length; T.push({ key, v, name, n: 0, names: new Map() }); tBy.set(key, i); } return i; };
+      const approx = !cv && !ci;
+      if (approx) {
+        const cells = new Map(), C = 100000; // 1 km katak
+        for (let i = 0; i < n; i++) {
+          const x = Math.floor((this.box[4 * i] + this.box[4 * i + 2]) / 2 / C), y = Math.floor((this.box[4 * i + 1] + this.box[4 * i + 3]) / 2 / C), k = x * 1e6 + y;
+          let v = cells.get(k); if (v == null) cells.set(k, v = addV(at([(x + 0.5) * C / 100, (y + 0.5) * C / 100]) || NOVIL));
+          vil[i] = v;
+        }
+      }
+      const nv = (cv?.vals.length || 0) + 1, nt = (ct?.vals.length || 0) + 1, combo = new Map();
+      const keyAt = i => ((ci ? ci.idx[i] : 0) * nt + (ct ? ct.idx[i] : 0)) * nv + (approx ? vil[i] : cv ? cv.idx[i] : 0);
+      const mk = approx ? Math.max(nv, V.length) : nv;
+      const ka = approx ? i => ((ct ? ct.idx[i] : 0)) * mk + vil[i] : keyAt;
+      for (let i = 0; i < n; i++) { const k = ka(i), c = combo.get(k); if (c) c.n++; else combo.set(k, { i, n: 1 }); }
+      const rows = [...combo.values()].map(c => {
+        const id = ci ? String(ci.vals[ci.idx[c.i]] ?? "") : "", byId = /^17\d{8}$/.test(id) && SOATO[id.slice(0, 4)];
+        const raw = cv ? cv.vals[cv.idx[c.i]] : null, dn = ct ? ct.vals[ct.idx[c.i]] : null;
+        // Viloyat nomi ustun: ayrim yozuvlarda mahalla ID boshqa viloyatniki bo'ladi. "Toshkent" (shahar yoki viloyat) ID bo'yicha ajratiladi.
+        const nm = vilName(raw, lat), vn = byId && (!nm || (/^Toshkent/.test(nm) && /^Toshkent/.test(byId))) ? byId : nm;
+        c.v = approx ? vil[c.i] : addV(vn || NOVIL);
+        c.code = byId && byId === vn ? id.slice(0, 7) : null; c.d = dn == null ? "" : lat(String(dn)).replace(/\s+/g, " ").trim();
+        return c;
+      });
+      for (const c of rows) if (c.code) { c.t = addT(c.code, c.v, c.d); const k = c.v + "|" + c.d.toLowerCase(); if (!byName.has(k)) byName.set(k, c.t); }
+      for (const t of T) { const o = window.UZ_SOATO?.[t.key]; if (o) byName.set(t.v + "|" + o.toLowerCase(), tBy.get(t.key)); }
+      for (const c of rows) {
+        if (c.t == null) c.t = byName.get(c.v + "|" + c.d.toLowerCase()) ?? addT(V[c.v].name + "|" + c.d.toLowerCase(), c.v, c.d);
+        V[c.v].n += c.n; const t = T[c.t]; t.n += c.n; if (c.d) t.names.set(c.d, (t.names.get(c.d) || 0) + c.n);
+      }
+      // tuman nomi: SOATO kodi bo'yicha rasmiysi, bo'lmasa eng ko'p uchragani
+      for (const t of T) { t.name = window.UZ_SOATO?.[t.key] || [...t.names].sort((a, b) => b[1] - a[1])[0]?.[0] || "(nomsiz)"; delete t.names; }
+      for (let i = 0; i < n; i++) { const c = combo.get(ka(i)); vil[i] = c.v; tum[i] = c.t; }
+      return this._g = { vil, tum, V, T, approx };
+    }
+    // f: { v: [viloyat nomlari], t: [tuman kalitlari] } — bo'sh bo'lsa hammasi ko'rinadi
+    setFilter(f, lat, at) {
+      this._sf = null;
+      if (!f?.v?.length) { this.mask = null; this.shown = this.n; this.view = this.extent; }
+      else {
+        const g = this.groups(lat, at), vs = new Set(f.v), ts = new Set(f.t || []);
+        const part = new Set(g.T.filter(t => ts.has(t.key)).map(t => t.v)); // tumanlari alohida tanlangan viloyatlar
+        const okT = g.T.map(t => vs.has(g.V[t.v].name) && (!part.has(t.v) || ts.has(t.key)));
+        const m = this.mask = new Uint8Array(this.n), b = this.box; let k = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (let i = 0; i < this.n; i++) if (okT[g.tum[i]]) { m[i] = 1; k++; const o = 4 * i; if (b[o] < x0) x0 = b[o]; if (b[o + 1] < y0) y0 = b[o + 1]; if (b[o + 2] > x1) x1 = b[o + 2]; if (b[o + 3] > y1) y1 = b[o + 3]; }
+        this.shown = k; this.view = k ? [x0 / 100, y0 / 100, x1 / 100, y1 / 100] : this.extent;
+      }
+      this.source?.refresh();
+    }
+    // Filtrdan o'tgan obyektlar (jadval, eksport, hisobot)
+    visible() { return this.mask ? this._sf ||= this.features().filter(f => this.mask[f.i]) : this.features(); }
+    total() { const a = this.areas(), m = this.mask; let s = 0; for (let i = 0; i < this.n; i++) if (!m || m[i]) s += a[i]; return s; }
     // Atribut jadvali va hisobot uchun: ol.Feature o'rnida yengil ko'rsatkichlar
     features() { if (!this._f) { this._f = new Array(this.n); for (let i = 0; i < this.n; i++) this._f[i] = new Ref(this, i); } return this._f; }
 
@@ -150,7 +221,9 @@
       const x0 = (ext[0] - pad) * k, y0 = (ext[1] - pad) * k, x1 = (ext[2] + pad) * k, y1 = (ext[3] + pad) * k;
       const cell = res * k, W = Math.ceil((x1 - x0) / cell) + 1, H = Math.ceil((y1 - y0) / cell) + 1, tol = exact ? 0 : 0.6 * res * k;
       let grid = null;
+      const mask = this.mask;
       for (let i = 0; i < this.n; i++) {
+        if (mask && !mask[i]) continue;
         const o = 4 * i, a0 = b[o], b0 = b[o + 1], a1 = b[o + 2], b1 = b[o + 3];
         if (a0 > x1 || a1 < x0 || b0 > y1 || b1 < y0 || a0 > a1) continue;
         const t = this.type[i];
@@ -192,10 +265,10 @@
     }
     olLayer(style, zIndex) {
       const MAXZ = 16;
-      const source = new ol.source.VectorTile({ format: new ol.format.GeoJSON(), wrapX: false, maxZoom: MAXZ, tileSize: 512,
+      const source = this.source = new ol.source.VectorTile({ format: new ol.format.GeoJSON(), wrapX: false, maxZoom: MAXZ, tileSize: 512,
         tileUrlFunction: c => c.join("/"),
         tileLoadFunction: tile => tile.setLoader((ext, res) => tile.setFeatures(this.tile(ext, res, tile.getTileCoord()[0] >= MAXZ))) });
-      source.getFeatures = () => this.features();
+      source.getFeatures = () => this.visible();
       const layer = new ol.layer.VectorTile({ source, style, zIndex, extent: ol.extent.buffer(this.extent, 1000), declutter: false });
       layer.set("lite", this);
       return layer;
