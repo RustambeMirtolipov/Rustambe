@@ -44,6 +44,15 @@
     } finally { w.terminate(); }
   }
 
+  // Arxiv ichidagi fayl oqimi: brauzerning o'zi ochadi, katta .dbf xotiraga to'liq chiqmaydi
+  async function zipStream(z) {
+    const d = z._data, m = d?.compression?.magic;
+    if (d?.compressedContent && m === "\x08\x00" && typeof DecompressionStream !== "undefined") {
+      try { return new Blob([d.compressedContent]).stream().pipeThrough(new DecompressionStream("deflate-raw")); } catch {}
+    }
+    return (await z.async("blob")).stream();
+  }
+
   // Fayllar ro'yxatini (zip ichidagilar bilan, ichma-ich zip va papkalar ham) yagona ko'rinishga keltirish
   async function expand(files, notes, depth = 0, prefix = "") {
     const out = [];
@@ -80,9 +89,9 @@
       if (e === "x-feat") { notes.push(`${nm}: .x-feat formati hali ulanmagan — namunasini yuboring`); continue; }
       // papka yo'li saqlanadi: turli papkadagi bir xil nomli fayllar aralashib ketmasin
       const dir = prefix + f.name.replace(/[^\\/]*$/, "");
-      if (f.zipEntry) { const z = f.zipEntry; out.push({ name: nm, dir, blob: () => z.async("blob"), text: () => z.async("string"), buf: () => z.async("arraybuffer") }); }
-      else if (f.file) { const g = f.file; out.push({ name: nm, dir, blob: g, text: async () => (await g()).text(), buf: async () => (await g()).arrayBuffer() }); }
-      else out.push({ name: nm, dir, src: f, blob: async () => f, text: () => f.text(), buf: () => f.arrayBuffer() });
+      if (f.zipEntry) { const z = f.zipEntry; out.push({ name: nm, dir, size: z._data?.uncompressedSize || 0, stream: () => zipStream(z), blob: () => z.async("blob"), text: () => z.async("string"), buf: () => z.async("arraybuffer") }); }
+      else if (f.file) { const g = f.file; out.push({ name: nm, dir, stream: async () => (await g()).stream(), blob: g, text: async () => (await g()).text(), buf: async () => (await g()).arrayBuffer() }); }
+      else out.push({ name: nm, dir, src: f, size: f.size, stream: async () => f.stream(), blob: async () => f, text: () => f.text(), buf: () => f.arrayBuffer() });
     }
     return out;
   }
@@ -619,7 +628,8 @@
   // Asosiy kirish nuqtasi: fayllar → o'qilgan ma'lumotlar ro'yxati
   // onResult(r): har bir qatlam o'qilishi bilan darhol beriladi (keyingisini o'qishdan oldin kutiladi);
   // onStep(i, n, name): jarayon ko'rsatkichi. Bitta fayldagi xato qolganlarini to'xtatmaydi.
-  async function read(files, onResult, onStep) {
+  // askLite({name, count, mb, pick}): katta vektor qatlam yengil rejimda (js/lite.js) o'qilsinmi; onPct(name, foiz)
+  async function read(files, onResult, onStep, askLite, onPct) {
     const notes = [];
     let list = await expand(files, notes);
     // ESRI File Geodatabase: a00000009.gdbtable va h.k. — papka bo'yicha guruhlanadi
@@ -636,7 +646,7 @@
       onStep?.(++step, bundles.length + gdbs.size, gname + ".gdb");
       try {
         // Har qatlam o'qilishi bilan qo'shiladi — hammasi birdaniga xotirada turmaydi
-        const g = await window.GDB.read(fs, gname, r => results.push(r));
+        const g = await window.GDB.read(fs, gname, r => results.push(r), askLite);
         notes.push(...g.notes);
       } catch (err) { console.error(err); notes.push(`${gname}.gdb: o'qilmadi — ${err.message || err}`); }
     }
@@ -649,7 +659,11 @@
         const vk = VEC.find(x => p[x]), tk = TABLE.find(x => p[x]);
         const prj = p.prj ? await p.prj.text() : null;
         const add = r => { if (prj && !r.sure) r.prj = prj; return results.push(r); };
-        if (p.shp) await results.push(await readVector(b));
+        if (p.shp) {
+          const pk = askLite && await LITE.peekShp(p).catch(e => (console.warn(e), null));
+          const lite = pk && await askLite({ name: b.name, ...pk });
+          await results.push(lite ? await LITE.readShp(p, b.name, n => onPct?.(b.name, n)) : await readVector(b));
+        }
         else if (isPan(p)) {
           if (rscF && !rscBuf) rscBuf = await rscF.buf();
           await results.push(await readPanorama(b, rscBuf));

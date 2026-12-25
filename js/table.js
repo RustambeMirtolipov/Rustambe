@@ -47,6 +47,7 @@
   const calc = new WeakMap();
   function geomVal(f) {
     if (calc.has(f)) return calc.get(f);
+    if (f.area) return f.area() / 10000; // yengil qatlam
     const g = f.getGeometry(); let v = null;
     if (g) {
       const t = g.getType();
@@ -108,7 +109,7 @@
     let r = feats;
     if ($("atExtent").checked) {
       const ext = map.getView().calculateExtent(map.getSize());
-      r = r.filter(f => f.getGeometry() && ol.extent.intersects(ext, f.getGeometry().getExtent()) && f.getGeometry().intersectsExtent(ext));
+      r = r.filter(f => f.hits ? f.hits(ext) : f.getGeometry() && ol.extent.intersects(ext, f.getGeometry().getExtent()) && f.getGeometry().intersectsExtent(ext));
     }
     if (q) r = r.filter(f => cols.some(k => String(f.get(k) ?? "").toLowerCase().includes(q)));
     if (sortK) {
@@ -127,7 +128,7 @@
     $("atCount").textContent = `${rows.length} / ${feats.length} obyekt`;
     if (!feats.length) { $("atBody").innerHTML = `<p class="at-empty">Bu qatlamda obyekt yo'q${cur?.key?.startsWith("i") ? " (yoki hali yuklanmagan — qatlamni yoqing)" : ""}.</p>`; return; }
     const own = all.includes("№");
-    const head = `<tr>${own ? "" : '<th class="n">№</th>'}${all.map(k => `<th data-k="${esc(k)}" class="${sortK === k ? (sortDir > 0 ? "asc" : "desc") : ""}" title="Saralash">${esc(k)}</th>`).join("")}</tr>`;
+    const head = `<tr>${own ? "" : '<th class="n">№</th>'}${all.map(k => `<th data-k="${esc(k)}" class="${sortK === k ? (sortDir > 0 ? "asc" : "desc") : ""}" title="Saralash">${esc(k === geoCol && cols.includes(window.LITE?.AREA) ? "Chizma bo'yicha, ga" : k)}</th>`).join("")}</tr>`;
     const body = rows.slice(0, shown).map((f, i) => `<tr data-i="${i}" class="${f === sel ? "sel" : ""}">${own ? "" : `<td class="n">${i + 1}</td>`}${all.map(k => `<td>${esc(shownVal(f, k))}</td>`).join("")}</tr>`).join("");
     const more = rows.length > shown ? `<button class="btn ghost sm at-more" type="button" data-at="more">Yana ko'rsatish (${Math.min(PAGE, rows.length - shown)} ta; jami ${rows.length})</button>` : "";
     $("atBody").innerHTML = `<table><thead>${head}</thead><tbody>${body}</tbody></table>${more}`;
@@ -174,7 +175,7 @@
   map.on("singleclick", e => {
     if (box.hidden || !cur || G.busy) return;
     const ls = new Set(layersOf(cur.layer));
-    const f = map.forEachFeatureAtPixel(e.pixel, f => f, { layerFilter: l => ls.has(l), hitTolerance: 4 });
+    const f = map.forEachFeatureAtPixel(e.pixel, (f, l) => { const L = l?.get("lite"); return L ? (f.get("__agg") ? null : L.features()[f.get("__i")]) : f; }, { layerFilter: l => ls.has(l), hitTolerance: 4 });
     if (f) select(f, false);
   });
 

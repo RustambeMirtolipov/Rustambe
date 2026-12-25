@@ -15,12 +15,13 @@
   const tIdx = name => TOIFA.findIndex(t => t.name === name);
   const fmtA = m => m >= 1e4 ? `${(m / 1e4).toFixed(4)} ga` : `${m.toFixed(2)} m²`;
   const isPoly = g => /Polygon/.test(g?.getType?.() || "");
-  const areaOf = f => { const g = f.getGeometry(); return isPoly(g) ? Math.abs(ol.sphere.getArea(g)) : 0; };
+  const areaOf = f => { if (f.area) return f.area(); const g = f.getGeometry(); return isPoly(g) ? Math.abs(ol.sphere.getArea(g)) : 0; };
 
   // Qatlam kaliti: server id yoki IndexedDB id yoki nom (sahifa yangilanganda ham saqlanadi)
   const keyOf = (sec, it) => it.rec?.srv ? "srv:" + it.rec.srv : it.rec?.pid != null ? "pid:" + it.rec.pid : `${sec.id}:${it.title}`;
   function featsOf(it) {
     if (it.children) return it.children.flatMap(c => c.layer.getSource?.()?.getFeatures?.() || []);
+    if (it.lt) return it.lt.features();
     const s = it.layer.getSource?.();
     return s instanceof ol.source.Vector ? s.getFeatures() : null;
   }

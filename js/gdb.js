@@ -138,7 +138,8 @@
   const guid = b => { const h = [...b].map(x => x.toString(16).padStart(2, "0")); const o = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15].map(i => h[i]); return `{${o.slice(0, 4).join("")}-${o.slice(4, 6).join("")}-${o.slice(6, 8).join("")}-${o.slice(8, 10).join("")}-${o.slice(10).join("")}}`.toUpperCase(); };
 
   // Bitta jadval: { name, fields, geom, rows: [{oid, props, geometry}] }
-  function readTable(tbuf, xbuf, limit = Infinity) {
+  // lite: { want: Set(ustunlar), add(props, geometry) } — faqat kerakli ustunlar o'qilib, qator darhol uzatiladi (rows yig'ilmaydi)
+  function readTable(tbuf, xbuf, limit = Infinity, lite = null) {
     const r = new R(tbuf);
     r.i32(); r.i32(); r.i32(); r.i32(); r.i32(); r.i32(); r.i64();
     const fdo = r.i64(); r.p = fdo;
@@ -147,8 +148,8 @@
     if (!h.fields) throw err1 || new Error("maydonlar tavsifi o'qilmadi");
     const { fields, geom, gtype } = h;
     const nNull = fields.filter(f => f.nullable).length, nb = Math.ceil(nNull / 8);
-    const rows = []; let badGeom = 0, badRow = 0, firstErr = "";
-    for (const [oid, off] of offsets(xbuf)) {
+    const rows = [], offs = offsets(xbuf); let seen = 0, noGeom = 0, badGeom = 0, badRow = 0, firstErr = "";
+    for (const [oid, off] of offs) {
       if (rows.length >= limit) break;
       r.p = off;
       const size = r.i32(); if (size <= 0) continue;
@@ -167,7 +168,7 @@
           case T.DATE: case T.DATEONLY: props[f.name] = oleDate(r.f64(), f.type === T.DATEONLY); break;
           case T.TIMEONLY: { const d = r.f64(); props[f.name] = oleDate(d).slice(11) || "00:00:00"; break; }
           case T.DATETZ: props[f.name] = oleDate(r.f64()); r.i16(); break;
-          case T.STR: case T.XML: { const n = r.vu(); props[f.name] = (utf8 || f.type === T.XML ? td8 : td16).decode(r.bytes(n)); break; }
+          case T.STR: case T.XML: { const n = r.vu(); if (lite && !lite.want.has(f.name)) { r.p += n; break; } props[f.name] = (utf8 || f.type === T.XML ? td8 : td16).decode(r.bytes(n)); break; }
           case T.GUID: case T.GLOBALID: props[f.name] = guid(r.bytes(16)); break;
           case T.GEOM: { const n = r.vu(); try { g = readGeom(r.bytes(n), f); } catch (e) { g = null; badGeom++; if (badGeom === 1) console.warn("gdb geometriya", e); } break; }
           case T.RASTER: { if (f.rtype === 1) r.p += 4; else { const n = r.vu(); r.p += n; } break; }
@@ -176,18 +177,20 @@
         if (r.p > end) break;
       }
       if (r.p > end) { badRow++; firstErr ||= `qator ${oid}: uzunligi ${size}, o'qildi ${r.p - end + size}`; continue; }
+      seen++;
+      if (lite) { if (g) lite.add(props, g); else noGeom++; continue; }
       rows.push({ oid, props, geometry: g });
     }
-    if (!rows.length && badRow) throw new Error(`jadval qatorlari o'qilmadi (${badRow} ta) — ${firstErr}. v${h.ver}${h.ok ? "" : ", sarlavha mos emas"}; maydon turlari: ${fields.map(f => f.name + ":" + f.type + (f.nullable ? "?" : "")).join(", ")}`);
-    return { fields, geom, gtype, rows, badGeom, badRow };
+    if (!seen && badRow) throw new Error(`jadval qatorlari o'qilmadi (${badRow} ta) — ${firstErr}. v${h.ver}${h.ok ? "" : ", sarlavha mos emas"}; maydon turlari: ${fields.map(f => f.name + ":" + f.type + (f.nullable ? "?" : "")).join(", ")}`);
+    return { fields, geom, gtype, rows, badGeom, badRow, noGeom, total: offs.length };
   }
 
   // files: [{ name: "a00000009.gdbtable", buf: () => Promise<ArrayBuffer> }] — bitta .gdb papkasidagilar
-  async function read(files, gdbName, onLayer) {
-    try { return await read1(files, gdbName, onLayer); }
+  async function read(files, gdbName, onLayer, askLite) {
+    try { return await read1(files, gdbName, onLayer, askLite); }
     catch (e) { return { results: [], notes: [`${gdbName}: o'qilmadi — ${e.message || e}`] }; }
   }
-  async function read1(files, gdbName, onLayer) {
+  async function read1(files, gdbName, onLayer, askLite) {
     const by = new Map(files.map(f => [f.name.toLowerCase(), f]));
     const get = n => by.get(n);
     const cat1 = get("a00000001.gdbtable"), cat2 = get("a00000001.gdbtablx");
@@ -207,7 +210,22 @@
       const nm = it.name || fn;
       if (!tb || !tx) { notes.push(`${gdbName}/${nm}: fayli yetishmayapti (${fn}.gdbtable / .gdbtablx)`); continue; }
       try {
-        const t = readTable(await tb.buf(), await tx.buf());
+        const tbuf = await tb.buf(), xbuf = await tx.buf();
+        const prjOf = g => g.wkt && !/^\{B286C06B/i.test(g.wkt) ? g.wkt : null;
+        if (askLite) {
+          const h = readTable(tbuf, xbuf, 0);
+          const pick = h.geom && LITE.pickFields(h.fields.filter(f => f.type !== T.GEOM).map(f => f.name));
+          if (pick && await askLite({ name: nm, count: h.total, mb: tbuf.byteLength / 1048576, pick })) {
+            const L = LITE.fromRows(pick), t = readTable(tbuf, xbuf, Infinity, L), warn = [];
+            if (t.badRow) warn.push(`${t.badRow} ta qator o'qilmadi`);
+            if (t.noGeom) warn.push(`${t.noGeom} ta yozuvda geometriya yo'q`);
+            const res = L.done(nm, prjOf(t.geom), warn);
+            if (!res.count) { notes.push(`${gdbName}/${nm}: qatlam bo'sh`); continue; }
+            if (onLayer) { got++; await onLayer(res); } else results.push(res);
+            continue;
+          }
+        }
+        const t = readTable(tbuf, xbuf);
         if (!t.geom) { notes.push(`${gdbName}/${nm}: geometriyasiz jadval (${t.rows.length} qator) — o'tkazib yuborildi`); continue; }
         const feats = t.rows.filter(rw => rw.geometry).map(rw => ({ type: "Feature", properties: rw.props, geometry: rw.geometry }));
         const noG = t.rows.length - feats.length;
@@ -218,7 +236,7 @@
         let first = null;
         const find = c => { if (first) return; if (typeof c[0] === "number") first = c; else c.forEach(find); };
         feats.slice(0, 5).forEach(f => find(f.geometry.coordinates));
-        const res = { kind: "vector", name: nm, geojson: { type: "FeatureCollection", features: feats }, prj: t.geom.wkt && !/^\{B286C06B/i.test(t.geom.wkt) ? t.geom.wkt : null, sample: first, count: feats.length, fmt: "GDB" }; t.rows = null;
+        const res = { kind: "vector", name: nm, geojson: { type: "FeatureCollection", features: feats }, prj: prjOf(t.geom), sample: first, count: feats.length, fmt: "GDB" }; t.rows = null;
         if (onLayer) { got++; await onLayer(res); } else results.push(res);
       } catch (e) { console.error(e); notes.push(`${gdbName}/${nm}: o'qilmadi — ${e.message || e}`); }
     }
