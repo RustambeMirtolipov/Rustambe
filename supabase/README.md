@@ -45,6 +45,13 @@ Saytda o'ng yuqoridagi **Kirish → Ro'yxatdan o'tish**. **Eng birinchi ro'yxatd
 
 Panelda qo'lda: **Authentication → Sign In / Providers → Email** da parol uzunligi kamida 12; Supabase va GitHub hisoblarida ikki bosqichli kirish (2FA).
 
+## 9-qadam: ikki bosqichli kirish
+`supabase/009_mfa_guard.sql` ni ishga tushiring. Keyin portalda ismingiz → **Ikki bosqichli kirish (telefon kodi)** → QR kodni Google yoki Microsoft Authenticator bilan skanerlang. Yoqilgach, kod kiritilmaguncha baza hisobni "Kutilmoqda" deb hisoblaydi: parol o'g'irlansa ham begona odam yopiq qatlamlarni ko'rmaydi va hech narsa yozolmaydi.
+
+Telefon yo'qolsa, SQL Editor'da: `delete from auth.mfa_factors where user_id = (select id from auth.users where email = '...');`
+
+Shu fayl kompyuter-serverdagi papkani faqat administrator ulashi, yopiq qatlam ochiqqa aylantirilmasligi va birovning faylini faqat administrator o'chirishini ham ta'minlaydi.
+
 ## Rollar
 | Rol | Huquqi |
 |---|---|

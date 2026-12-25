@@ -29,7 +29,7 @@ import (
 )
 
 const (
-	version   = "1.0"
+	version   = "1.1"
 	maxChunk  = 16 << 20
 	maxPv     = 12 << 20
 	signFor   = 6 * time.Hour
@@ -48,6 +48,9 @@ type server struct {
 	roots  map[string]*os.Root // ulangan papkalar (faqat o'qish): nomi → papka
 	hc     *http.Client
 	lim    *rate.Limiter // Supabase'ga so'rovlar chegarasi
+	guest  *rate.Limiter // mehmonlarniki alohida: ular ko'payib ketsa ham xodimlar ishlayveradi
+	vis    visitors
+	free   func(string) (uint64, error)
 	mu     sync.Mutex
 	cache  map[string]cached
 	upMu   sync.Mutex
@@ -73,7 +76,7 @@ func newServer(cfg config, secret []byte) (*server, error) {
 		}
 	}
 	s := &server{cfg: cfg, secret: secret, store: st, roots: map[string]*os.Root{}, hc: &http.Client{Timeout: 20 * time.Second},
-		lim: rate.NewLimiter(30, 120), cache: map[string]cached{}, upBusy: map[string]bool{}}
+		lim: rate.NewLimiter(30, 120), guest: rate.NewLimiter(10, 60), vis: visitors{m: map[string]*visitor{}}, free: diskFree, cache: map[string]cached{}, upBusy: map[string]bool{}}
 	for _, p := range cfg.Folders {
 		name := filepath.Base(filepath.Clean(p))
 		if _, dup := s.roots[name]; dup {
@@ -109,7 +112,7 @@ func (s *server) handler() http.Handler {
 	m.HandleFunc("POST /up", s.editor(s.upload))
 	m.HandleFunc("POST /pv", s.editor(s.preview))
 	m.HandleFunc("POST /del", s.editor(s.remove))
-	return s.cors(m)
+	return s.cors(s.vis.guard(m))
 }
 
 func (s *server) cors(next http.Handler) http.Handler {
@@ -183,10 +186,18 @@ func (s *server) cput(k, v string, d time.Duration) {
 
 // rest — Supabase REST'dan foydalanuvchining O'Z huquqi bilan o'qish (token soxta bo'lsa Supabase rad etadi)
 func (s *server) rest(ctx context.Context, token, q string, out any) error {
-	if !s.lim.Allow() {
+	lim := s.lim
+	if token == "" {
+		lim = s.guest
+	}
+	if !lim.Allow() {
 		return errors.New("so'rovlar juda ko'p")
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(s.cfg.SupabaseURL, "/")+"/rest/v1/"+q, nil)
+	method := "GET"
+	if strings.HasPrefix(q, "rpc/") {
+		method = "POST"
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(s.cfg.SupabaseURL, "/")+"/rest/v1/"+q, nil)
 	if err != nil {
 		return err
 	}
@@ -235,15 +246,10 @@ func (s *server) editor(next func(http.ResponseWriter, *http.Request, string)) h
 		key := hashKey("role", t)
 		role, ok := s.cget(key)
 		if !ok {
-			var rows []struct {
-				Role string `json:"role"`
-			}
-			if err := s.rest(r.Context(), t, "profiles?select=role&id=eq."+uid, &rows); err != nil {
+			// my_role ikki bosqichli kirishni ham tekshiradi: kod kiritilmagan bo'lsa "pending" qaytadi
+			if err := s.rest(r.Context(), t, "rpc/my_role", &role); err != nil {
 				writeErr(w, 401, "ruxsat tekshirilmadi: "+err.Error())
 				return
-			}
-			if len(rows) == 1 {
-				role = rows[0].Role
 			}
 			s.cput(key, role, time.Minute)
 		}
@@ -397,6 +403,14 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request, uid string) {
 		writeErr(w, 400, "noto'g'ri so'rov")
 		return
 	}
+	if size > maxFile {
+		writeErr(w, 413, "fayl juda katta (20 GB dan oshmasin)")
+		return
+	}
+	if fr, err := s.free(s.cfg.Storage); err == nil && fr < uint64(size-off)+keepFree {
+		writeErr(w, 507, "server diskida joy yetarli emas")
+		return
+	}
 	s.upMu.Lock()
 	busy := s.upBusy[name]
 	s.upBusy[name] = true
@@ -472,6 +486,13 @@ func (s *server) preview(w http.ResponseWriter, r *http.Request, _ string) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	if ok, err := s.visible(r.Context(), bearer(r), name); err != nil {
+		writeErr(w, 503, err.Error())
+		return
+	} else if !ok {
+		writeErr(w, 404, "fayl topilmadi yoki ruxsat yo'q")
+		return
+	}
 	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPv))
 	if err != nil {
 		s.fail(w, err)
@@ -489,10 +510,15 @@ func (s *server) preview(w http.ResponseWriter, r *http.Request, _ string) {
 }
 
 // remove — qatlam o'chirilgach fayli savatga ko'chadi (30 kundan keyin tozalanadi). Ulangan papkadagi asl fayllarga tegilmaydi.
-func (s *server) remove(w http.ResponseWriter, r *http.Request, _ string) {
+func (s *server) remove(w http.ResponseWriter, r *http.Request, uid string) {
 	name := r.URL.Query().Get("name")
 	if _, _, _, err := s.locate(name); err != nil {
 		writeErr(w, 400, err.Error())
+		return
+	}
+	// Birovning shaxsiy qatlami so'rovchiga ko'rinmaydi — "ishlatilmayapti" deb o'chirib yubormaslik uchun
+	if role, _ := s.cget(hashKey("role", bearer(r))); role != "admin" && storedRe.MatchString(name) && !strings.HasPrefix(name, uid+"/") {
+		writeErr(w, 403, "faqat o'zingiz yuklagan faylni o'chira olasiz")
 		return
 	}
 	var rows []struct{}

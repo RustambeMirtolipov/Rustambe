@@ -98,7 +98,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("%d-port band — server allaqachon ishlab turgan bo'lishi mumkin: %w", cfg.Port, err)
 	}
-	hs := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 15 * time.Second, ReadTimeout: 10 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
+	hs := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 15 * time.Second, ReadTimeout: 10 * time.Minute, WriteTimeout: 30 * time.Minute, ConnContext: connIP, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
 	keepAwake()
 	fmt.Println("\nOmbor:   ", cfg.Storage)
 	for n := range s.roots {

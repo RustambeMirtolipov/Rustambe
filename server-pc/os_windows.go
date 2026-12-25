@@ -18,6 +18,16 @@ func keepAwake() {
 	}()
 }
 
+func diskFree(p string) (uint64, error) {
+	u, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return 0, err
+	}
+	var free uint64
+	err = windows.GetDiskFreeSpaceEx(u, &free, nil, nil)
+	return free, err
+}
+
 func openBrowser(u string) { _ = exec.Command("rundll32", "url.dll,FileProtocolHandler", u).Start() }
 
 // autostart — faqat shu foydalanuvchi uchun, administrator huquqisiz

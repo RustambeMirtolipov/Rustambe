@@ -29,6 +29,10 @@ Admin → ismi → **Eski fayllarni kompyuter-serverga ko'chirish**. Supabase'da
 - Dastur faqat `127.0.0.1` da tinglaydi; internetga faqat `internet: true` bo'lganda, https orqali chiqadi.
 - Kim o'qishi va yozishini har safar Supabase qoidalari (RLS) hal qiladi. Umumiy qatlamni hamma, mehmon ham ko'radi.
 - Yozish faqat Tahrirlovchi va Administratorga. Faqat portal sayti ulanadi.
+- Hisobda ikki bosqichli kirish yoqilgan bo'lsa, telefondagi kodsiz yozib bo'lmaydi (`supabase/009_mfa_guard.sql`).
+- Birovning faylini faqat Administrator o'chiradi. Bitta fayl 20 GB dan, diskdagi bo'sh joy 5 GB dan kam bo'lsa yozilmaydi.
+- Bitta internet manzilidan juda ko'p so'rov kelsa, faqat o'sha manzil to'xtatiladi.
+- Berilgan fayl havolasi 6 soatgacha ishlaydi: rolni olsangiz, ochiq turgan surat shu vaqtgacha ko'rinishi mumkin.
 - Ulangan papkalardan faqat portalga qatlam qilib qo'shilgan .tif/.jpg/.png beriladi; asl fayllar o'zgartirilmaydi va o'chirilmaydi.
 - O'chirilgan qatlam fayli `ombor\savat` da 30 kun turadi.
 - `maxfiy.key` va `tarmoq` papkasini hech kimga bermang. `ombor` ning zaxira nusxasini oling: disk buzilsa, boshqa nusxa yo'q.

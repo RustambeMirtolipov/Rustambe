@@ -38,6 +38,7 @@
     items.push({ value: "reload", label: "Umumiy qatlamlarni yangilash", group: role() === "admin" ? undefined : `${user.email} · ${ROLES[role()]}` });
     if (canEdit()) items.push({ value: "pcloc", label: PC.isLocal() ? "☑ Server shu kompyuterda" : "☐ Server shu kompyuterda" });
     if (role() === "admin" && PC.on()) items.push({ value: "pcmig", label: "Eski fayllarni kompyuter-serverga ko'chirish" });
+    items.push({ value: "mfa", label: "Ikki bosqichli kirish (telefon kodi)" });
     items.push({ value: "pass", label: "Parolni o'zgartirish" });
     items.push({ value: "out", label: "Chiqish" });
     G.openDd(btn, items, null, v => {
@@ -49,6 +50,7 @@
         G.toast(PC.isLocal() ? "Shu kompyuterdagi serverga ulandi." : "Uzildi: server endi internet manzili orqali ishlatiladi.");
         dropRemote(); loadRemote(true).then(syncAllLocal);
       });
+      if (v === "mfa") mfaSetup().catch(e => G.toast(esc(uzErr(e)), true));
       if (v === "pass") newPassword();
       if (v === "out") sb.auth.signOut();
     });
@@ -113,7 +115,63 @@
     return m;
   }
 
+  /* ---------- Ikki bosqichli kirish (TOTP: Google Authenticator va shunga o'xshash ilovalar) ----------
+     Yoqilgan bo'lsa, kod kiritilmaguncha baza rolni "pending" deb hisoblaydi (supabase/009_mfa_guard.sql). */
+  const askCode = text => G.dialog({ title: "Telefondagi kod", text, input: true, type: "text", ok: "Tasdiqlash", cancel: "Bekor qilish" });
+  const verified = async () => { const { data, error } = await sb.auth.mfa.listFactors(); if (error) throw error; return data; };
+  async function checkCode(factorId, text) {
+    for (let t = text; ;) {
+      const code = await askCode(t);
+      if (code == null) return false;
+      const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code: code.replace(/\D/g, "") });
+      if (!error) return true;
+      t = /rate|too many/i.test(error.message) ? "Juda ko'p urinish. Birozdan keyin qayta kiriting." : "Kod noto'g'ri yoki eskirgan. Ilovadagi yangi 6 xonali kodni kiriting.";
+    }
+  }
+  // Parol to'g'ri, lekin kod hali kiritilmagan bo'lsa — kod so'raladi. Bir vaqtda faqat bitta oyna.
+  let gateP = null;
+  const mfaGate = () => gateP || (gateP = (async () => {
+    const { data, error } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (error) throw error;
+    if (data.nextLevel !== "aal2" || data.currentLevel === "aal2") return true;
+    const f = (await verified()).totp[0];
+    return !f || checkCode(f.id, "Autentifikator ilovasidagi 6 xonali kodni kiriting.");
+  })().finally(() => { gateP = null; }));
+
+  async function mfaSetup() {
+    const all = await verified(), on = all.totp[0];
+    if (on) {
+      if (!await G.dialog({ title: "Ikki bosqichli kirish yoqilgan", text: "O'chirsangiz, hisobingizni faqat parol himoya qiladi. O'chirilsinmi?", ok: "O'chirish", danger: true })) return;
+      if (!await mfaGate()) return;
+      const { error } = await sb.auth.mfa.unenroll({ factorId: on.id });
+      if (error) throw error;
+      return G.toast("Ikki bosqichli kirish o'chirildi.", true);
+    }
+    for (const f of all.all) if (f.status !== "verified") await sb.auth.mfa.unenroll({ factorId: f.id }); // oxirigacha yetmagan urinish
+    const { data, error } = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "R-Portal", issuer: "R-Portal" });
+    if (error) throw error;
+    const m = document.createElement("div");
+    m.className = "modal"; m.id = "mfaDlg";
+    m.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mfaT"><h3 id="mfaT">Ikki bosqichli kirish</h3>
+      <p>1. Telefonga Google Authenticator yoki Microsoft Authenticator ilovasini o'rnating.<br>2. Ilovada + ni bosib, shu QR kodni skanerlang.</p>
+      <img class="mfa-qr" alt="QR kod" width="200" height="200">
+      <p>Skaner ishlamasa, ilovaga shu kalitni yozing: <code class="mfa-key"></code></p>
+      <div class="modal-actions"><button type="button" class="btn ghost" data-m="x">Bekor qilish</button><button type="button" class="btn" data-m="ok">Skanerladim</button></div></div>`;
+    m.querySelector("img").src = data.totp.qr_code;
+    m.querySelector("code").textContent = data.totp.secret;
+    document.body.appendChild(m);
+    m.querySelector("[data-m=ok]").focus();
+    const go = await new Promise(done => {
+      m.addEventListener("click", e => { const b = e.target.closest("[data-m]"); if (b) done(b.dataset.m === "ok"); });
+      m.addEventListener("keydown", e => { if (e.key === "Escape") done(false); });
+    });
+    m.remove();
+    if (!go || !await checkCode(data.id, "Ilovada chiqqan 6 xonali kodni kiriting.")) { await sb.auth.mfa.unenroll({ factorId: data.id }); return G.toast("Ikki bosqichli kirish yoqilmadi."); }
+    G.toast("Ikki bosqichli kirish yoqildi. Endi har kirishda paroldan keyin telefondagi kod so'raladi.", true);
+  }
+
   async function newPassword() {
+    if (!await mfaGate().catch(() => false)) return;
     const p = await G.dialog({ title: "Yangi parol", text: "Kamida 12 belgi.", input: true, type: "password", ok: "Saqlash" });
     if (!p) return;
     if (p.length < 12) return G.toast("Parol kamida 12 belgidan iborat bo'lsin", true);
@@ -246,7 +304,10 @@
       return false;
     }
     // Tahrirlovchi/admin yuklagani hammaga (mehmonga ham) ko'rinadi
-    try { rec.srv = await upload(rec, false); rec.priv = false; rec.author = name(); return true; }
+    // Qishloq xo'jaligi kartasi (xizmat xaritasi) qaysi yo'l bilan yuklanmasin — faqat rol berilganlarga
+    const acl = rec.sec === "qx";
+    if (acl) rec.acl = "role";
+    try { rec.srv = await upload(rec, acl); rec.priv = acl; rec.author = name(); return true; }
     catch (e) { console.error(e); if (!noMig(e)) G.toast(`<b>${esc(rec.name)}</b> boshqa qurilmalar uchun serverga yozilmadi: ${esc(e.message || e)}`, true); return false; }
   }
 
@@ -415,6 +476,9 @@
     user = session?.user || null;
     profile = null;
     if (user) {
+      let pass = false;
+      try { pass = await mfaGate(); } catch (e) { console.error(e); G.toast("Kirish tekshirilmadi: " + esc(uzErr(e)), true); }
+      if (!pass) return sb.auth.signOut({ scope: "local" });
       const { data } = await sb.from("profiles").select("id,email,full_name,role").eq("id", user.id).maybeSingle();
       profile = data;
     }
