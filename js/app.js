@@ -869,7 +869,28 @@
   const linkName = rec => { const h = dirs.get(rec.link?.dir); return h ? `@${h.name}/${rec.link.path}` : null; };
   const linkReady = async rec => { try { return (await dirs.get(rec.link.dir)?.queryPermission({ mode: "read" })) === "granted"; } catch { return false; } };
   const cvBlob = cv => new Promise(ok => cv.toBlob(ok, "image/webp", 0.88));
-  async function pvOpen(it, img, code) {
+  // Brauzerda WebGL bormi (video karta drayveri yoki Chrome sozlamasi o'chirib qo'ygan bo'lishi mumkin).
+  // Yo'q bo'lsa OL'ning WebGLTile qatlami har kadrda xato beradi va butun xarita, fon ham, chizilmay qoladi.
+  let glOk = null;
+  const hasGL = () => {
+    if (glOk === null) {
+      try { const g = document.createElement("canvas").getContext("webgl"); glOk = !!g; g?.getExtension("WEBGL_lose_context")?.loseContext(); }
+      catch { glOk = false; }
+    }
+    return glOk;
+  };
+  // Faylning asosiy surati va piramida darajalari, kattadan kichikka (maska sahifalari tashlab ketiladi)
+  async function tifLevels(tiff) {
+    const n = await tiff.getImageCount(), img0 = await tiff.getImage(), W = img0.getWidth(), H = img0.getHeight(), out = [img0];
+    for (let i = 1; i < n; i++) {
+      const m = await tiff.getImage(i), k = W / m.getWidth();
+      if (k > 1 && Math.abs(H / k - m.getHeight()) <= 2 && m.getSamplesPerPixel() === img0.getSamplesPerPixel() && m.getBitsPerSample() === img0.getBitsPerSample()) out.push(m);
+    }
+    return out.sort((a, b) => b.getWidth() - a.getWidth());
+  }
+  // So'ralgan aniqlikka yetadigan eng kichik daraja
+  const pickLevel = (imgs, w) => imgs.findLast(m => m.getWidth() >= w) || imgs[0];
+  async function pvOpen(it, img, code, imgs = [img]) {
     const L = it.lazy, rec = it.rec, W = img.getWidth(), H = img.getHeight();
     const key = pvKey(rec);
     let blob = pvCache.get(key);
@@ -881,8 +902,8 @@
       await pvSlot();
       try {
         if (!L.want) return null;
-        const s = PV_PX / Math.max(W, H);
-        blob = await cvBlob(await readRGBA(img, [0, 0, W, H], Math.max(1, Math.round(W * s)), Math.max(1, Math.round(H * s))));
+        const s = PV_PX / Math.max(W, H), lv = pickLevel(imgs, W * s);
+        blob = await cvBlob(await readRGBA(lv, [0, 0, lv.getWidth(), lv.getHeight()], Math.max(1, Math.round(W * s)), Math.max(1, Math.round(H * s))));
       } finally { pvFree(); }
       pvCache.set(key, blob); if (pvCache.size > 60) pvCache.delete(pvCache.keys().next().value);
     } else { pvCache.delete(key); pvCache.set(key, blob); }
@@ -890,7 +911,7 @@
     const url = URL.createObjectURL(blob); it.urls.push(url);
     const pv = new ol.layer.Image({ source: new ol.source.ImageStatic({ url, imageExtent: rec.extent, projection: code, interpolate: true }) });
     const grp = new ol.layer.Group({ zIndex: 10, layers: [pv] });
-    L.pv = { img, W, H, grp, seq: 0, det: null, url: null };
+    L.pv = { imgs, W, H, grp, seq: 0, det: null, url: null };
     setTimeout(() => pvDetail(it), 0);
     return grp;
   }
@@ -912,7 +933,12 @@
     const k = Math.min(1, px / scr) , ow = Math.max(1, Math.min(4096, Math.round((x1 - x0) * k))), oh = Math.max(1, Math.min(4096, Math.round((y1 - y0) * k)));
     await pvSlot();
     let blob;
-    try { if (seq !== P.seq || !L.real) return; blob = await cvBlob(await readRGBA(P.img, [x0, y0, x1, y1], ow, oh)); }
+    try {
+      if (seq !== P.seq || !L.real) return;
+      const lv = pickLevel(P.imgs, P.W * k), fx = lv.getWidth() / P.W, fy = lv.getHeight() / P.H;
+      const a = Math.floor(x0 * fx), b = Math.floor(y0 * fy), win = [a, b, Math.max(a + 1, Math.min(lv.getWidth(), Math.round(x1 * fx))), Math.max(b + 1, Math.min(lv.getHeight(), Math.round(y1 * fy)))];
+      blob = await cvBlob(await readRGBA(lv, win, ow, oh));
+    }
     catch (err) { console.error(err); return; }
     finally { pvFree(); }
     if (seq !== P.seq || !L.real) return;
@@ -951,6 +977,9 @@
         const img0 = await tiff.getImage(), nImg = await tiff.getImageCount().catch(() => 1);
         if (nImg === 1 && Math.max(img0.getWidth(), img0.getHeight()) > PV_PX) {
           real = await pvOpen(it, img0, code);
+          if (!real) return;
+        } else if (!hasGL()) { // WebGL'siz brauzer: xuddi shu usul, piramida darajalaridan o'qiladi
+          real = await pvOpen(it, img0, code, await tifLevels(tiff));
           if (!real) return;
         }
       }
