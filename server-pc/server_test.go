@@ -18,6 +18,8 @@ import (
 const (
 	uEd  = "11111111-1111-1111-1111-111111111111"
 	uVw  = "22222222-2222-2222-2222-222222222222"
+	uE2  = "33333333-3333-3333-3333-333333333333"
+	uAd  = "44444444-4444-4444-4444-444444444444"
 	fid  = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 	site = "https://portal.test"
 )
@@ -28,6 +30,7 @@ func tok(uid string) string {
 
 type env struct {
 	t    *testing.T
+	s    *server
 	h    http.Handler
 	dir  string
 	rows map[string]bool // pc nomi → umumiymi (false — faqat egasi)
@@ -35,15 +38,15 @@ type env struct {
 
 func setup(t *testing.T) *env {
 	e := &env{t: t, dir: t.TempDir(), rows: map[string]bool{}}
-	roles := map[string]string{uEd: "editor", uVw: "viewer"}
+	roles := map[string]string{uEd: "editor", uVw: "viewer", uE2: "editor", uAd: "admin"}
 	sb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if a != "" && !strings.HasSuffix(a, ".ok") {
 			w.WriteHeader(401) // imzosi soxta token
 			return
 		}
-		if strings.HasSuffix(r.URL.Path, "/profiles") {
-			json.NewEncoder(w).Encode([]map[string]string{{"role": roles[tokenSub(a)]}})
+		if strings.HasSuffix(r.URL.Path, "/rpc/my_role") && r.Method == "POST" {
+			json.NewEncoder(w).Encode(roles[tokenSub(a)])
 			return
 		}
 		pub, ok := e.rows[strings.TrimPrefix(r.URL.Query().Get("data->>pc"), "eq.")]
@@ -64,7 +67,7 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.h = s.handler()
+	e.s, e.h = s, s.handler()
 	return e
 }
 
@@ -165,5 +168,52 @@ func TestUlanganPapka(t *testing.T) {
 	e.want(200, e.do("POST", "/del?name="+url.QueryEscape(n), tok(uEd), ""))
 	if _, err := os.Stat(filepath.Join(e.dir, "Орто 2024", "a", "k 1.tif")); err != nil {
 		t.Fatal("asl fayl o'chib ketdi!")
+	}
+}
+
+func TestBoshqaTahrirlovchiZararQilaOlmaydi(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	n := uEd + "/" + fid + ".tif"
+	e.want(200, e.do("POST", up(n, 0, 3), tok(uEd), "abc"))
+	e.rows[n] = false // shaxsiy qatlam: boshqalarga ko'rinmaydi
+	del, pv := "/del?name="+url.QueryEscape(n), "/pv?name="+url.QueryEscape(n)
+	e.want(403, e.do("POST", del, tok(uE2), ""))
+	e.want(404, e.do("POST", pv, tok(uE2), "RIFFxxxxWEBPdata"))
+	e.want(404, e.do("POST", "/pv?name="+url.QueryEscape("@Орто 2024/a/k 1.tif"), tok(uE2), "RIFFxxxxWEBPdata"))
+	e.want(200, e.do("POST", pv, tok(uEd), "RIFFxxxxWEBPdata"))
+	delete(e.rows, n)
+	e.want(200, e.do("POST", del, tok(uAd), "")) // administrator o'chira oladi
+}
+
+func TestDiskToldirilmaydi(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	n := uEd + "/" + fid + ".tif"
+	e.want(413, e.do("POST", up(n, 0, maxFile+1), tok(uEd), "abc"))
+	e.s.free = func(string) (uint64, error) { return keepFree + 2, nil }
+	e.want(507, e.do("POST", up(n, 0, 3), tok(uEd), "abc"))
+	e.s.free = func(string) (uint64, error) { return keepFree + 3, nil }
+	e.want(200, e.do("POST", up(n, 0, 3), tok(uEd), "abc"))
+}
+
+func TestBirManzilServerniBandQilaOlmaydi(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	hit := func(addr string) int {
+		r := httptest.NewRequest("GET", "/ping", nil)
+		r.RemoteAddr = addr
+		w := httptest.NewRecorder()
+		e.h.ServeHTTP(w, r)
+		return w.Code
+	}
+	bad := 0
+	for range ipBurst + 100 {
+		if hit("203.0.113.5:1000") == 429 {
+			bad++
+		}
+	}
+	if bad < 50 || hit("203.0.113.6:1000") != 200 || hit("127.0.0.1:1000") != 200 {
+		t.Fatal("chegara ishlamadi yoki boshqalarga ham tegdi:", bad)
 	}
 }

@@ -96,7 +96,7 @@
   // jsPDF standart shriftida yo'q belgilar o'rniga
   const pdfTxt = s => G.lat(String(s ?? "")).replace(/№/g, "No ").replace(/[ʻʼ‘’`]/g, "'").replace(/[–—]/g, "-").replace(/[^\x20-\xff]/g, "?");
   async function catPdf(fs, info) {
-    if (!window.jspdf) { G.toast("PDF moduli yuklanmoqda…"); await G.loadScript("lib/vendor/jspdf-2.5.2.umd.min.js"); }
+    if (!window.jspdf) { G.toast("PDF moduli yuklanmoqda…"); await G.loadScript("lib/vendor/jspdf-4.2.1.umd.min.js"); }
     const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", compress: true });
     const L = 15, R = 195, date = new Date().toLocaleDateString("uz");
     fs.forEach((f, i) => {

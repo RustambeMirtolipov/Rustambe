@@ -2,13 +2,13 @@ Brauzerda ishlatiladigan kutubxonalar (npm paketlaridan o'zgarishsiz, faqat sour
 CDN o'rniga shu yerda: tashqi server buzilsa ham portalga begona kod kirmaydi (CSP: script-src 'self').
 
 ol 10.11.0 (BSD-2-Clause), proj4 2.23.0 (MIT), shpjs 6.2.0 (MIT), jszip 3.10.1 (MIT/GPLv3), geotiff 3.0.5 (MIT),
-@supabase/supabase-js 2.120.1 (MIT), dxf-parser 1.1.2 (MIT), jspdf 2.5.2 (MIT), @turf/turf 7.2.0 (MIT),
+@supabase/supabase-js 2.120.1 (MIT), dxf-parser 1.1.2 (MIT), jspdf 4.2.1 (MIT), @turf/turf 7.2.0 (MIT),
 xlsx 0.20.3 (Apache-2.0, SheetJS) — npm'da rasmiysi 0.18.5 da to'xtagan (CVE-2023-30533, CVE-2024-22363), shuning uchun @e965/xlsx qayta nashridan.
 
 SHA-256:
 445dd62529369a4ef32520d8b6232031ea8af01f1029b08b2d876ff6b7807b7b  dxf-parser-1.1.2.js
 6053efa88ee111cf28dac136172533eb86fd568a523d4927b4db727f97fed539  geotiff-3.0.5.js
-3bd8c4cb6336c505fcff2e08288bfe44b3816be6531b20217bb257d07d3658f7  jspdf-2.5.2.umd.min.js
+97cff153c9765f25b5bafb6938f33239fb98f3211759e1aa56ff9a5186c81649  jspdf-4.2.1.umd.min.js
 acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e  jszip-3.10.1.min.js
 1d5cebc256a8dee73214628662c8ddcd46c1ad574848def2bacf8c7953738861  ol-10.11.0.js
 3c800c9082229fe58fef68ed458b720ec81d9e9a398e71908275aeaecd76b437  proj4-2.23.0.js

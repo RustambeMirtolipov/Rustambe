@@ -545,3 +545,5 @@ body:not(.can-draw) .rp-e{display:none}
 .flt label small{color:var(--muted);font-variant-numeric:tabular-nums}
 .flt input{accent-color:var(--accent)}
 .flt-t{padding-left:18px}
+.mfa-qr{display:block;margin:4px auto 12px;background:#fff;padding:8px;border-radius:10px}
+.mfa-key{word-break:break-all;user-select:all}
