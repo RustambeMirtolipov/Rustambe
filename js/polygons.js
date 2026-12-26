@@ -216,7 +216,7 @@
           <span class="pl-sel">${sel ? `${sel} ta belgilangan` : "belgilanmasa — hammasi"}</span>
           <span class="pl-acts"><button class="pl-ic pl-topo" data-pact="topo" title="Topologiya: ustma-ust tushgan poligonlarni tekshirish (dopusk 1%)" aria-label="Topologiyani tekshirish"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/><path d="M10 10h4v4h-4z" fill="currentColor" stroke="none"/></svg></button><button class="pl-ic pl-toifa" data-pact="toifa" title="Yer toifasi: ${sel ? "belgilanganlarga" : "avval poligonlarni belgilang"}" aria-label="Yer toifasini berish"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7l9-4 9 4-9 4-9-4Z"/><path d="M3 12l9 4 9-4M3 17l9 4 9-4"/></svg></button><button class="pl-ic pl-col" data-pact="recolor" title="Rang va shaffoflik: ${sel ? "belgilanganlar" : "hammasi"}" aria-label="Poligonlar rangi">${IPAL}</button>
           ${sel ? `<button class="pl-ic pl-del" data-pact="delsel" title="Belgilangan ${sel} ta poligonni o'chirish" aria-label="Belgilangan ${sel} ta poligonni o'chirish">${IDEL}<b>${sel}</b></button>` : ""}</span></div>
-          <div class="pl-exp"><button data-pact="kml">.kml</button><button data-pact="shp">.shp</button><button data-pact="xlsx">Excel</button></div>
+          <div class="pl-exp dl"><button data-pact="kml">.kml</button><button data-pact="shp">.shp</button><button data-pact="xlsx">Excel</button></div>
           ${summary}
           ${list.length > 1 ? `<div class="pl-search"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z" fill="currentColor"/></svg><input class="pl-q" type="search" placeholder="Qidirish: №, MFY, nomi, kadastr raqami" value="${esc(query)}" aria-label="Poligonlarni qidirish"><span class="pl-qn"></span></div>` : ""}
           <div class="pl-chkrow"><label class="h-chk"><input type="checkbox" data-pact="all" ${allOn ? "checked" : ""}> Hammasi</label></div>
@@ -317,10 +317,6 @@
 
 
   /* ---------- Eksport ---------- */
-  function download(name, data, type) {
-    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type })), download: name });
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  }
   const stamp = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}_${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`; };
   const EXTRA = ["Nomi", "Kadastr raqami", "Izoh"];
   const attrs = f => ({ ...Object.fromEntries(EXTRA.map(k => [k, String(f.get(k) ?? "")])), "№": f.get("№"), Viloyat: G.lat(f.get("Viloyat") || ""), Tuman: G.lat(f.get("Tuman") || ""), MFY: G.lat(f.get("MFY") || ""),
@@ -338,17 +334,18 @@
     if (!fs.length) return;
     const nums = fs.map(f => f.get("№")).filter(Boolean);
     const info = infoFor(fs), name = fs.length === 1 && nums.length ? `poligon_${nums[0]}_${stamp()}` : `poligonlar_${stamp()}`;
+    let ok = false;
     try {
       if (kind === "kml") {
         const out = fs.map(f => { const c = new ol.Feature({ geometry: f.getGeometry().clone(), name: `№${f.get("№")}`, ...attrs(f) }); return c; });
-        download(name + ".kml", new ol.format.KML({ extractStyles: false }).writeFeatures(out, { featureProjection: "EPSG:3857" }), "application/vnd.google-earth.kml+xml");
+        ok = await G.download(name + ".kml", new ol.format.KML({ extractStyles: false }).writeFeatures(out, { featureProjection: "EPSG:3857" }), "application/vnd.google-earth.kml+xml");
       }
       if (kind === "shp") {
         const parts = writeShp(fs.map(f => ({ ring: vertices(f, info).map(p => [p.y, p.x]), attrs: attrs(f) })));
         const zip = new JSZip();
         zip.file(name + ".shp", parts.shp); zip.file(name + ".shx", parts.shx); zip.file(name + ".dbf", parts.dbf);
         zip.file(name + ".prj", prjWkt(info)); zip.file(name + ".cpg", "UTF-8");
-        download(name + "_shp.zip", await zip.generateAsync({ type: "blob" }));
+        ok = await G.download(name + "_shp.zip", await zip.generateAsync({ type: "blob" }));
       }
       if (kind === "xlsx") {
         if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("lib/vendor/xlsx-0.20.3.full.min.js"); }
@@ -363,9 +360,9 @@
         s2["!cols"] = [10, 8, 14, 14, 16, 16].map(w => ({ wch: w }));
         XLSX.utils.book_append_sheet(wb, s1, "Poligonlar");
         XLSX.utils.book_append_sheet(wb, s2, "Burilish nuqtalari");
-        download(name + ".xlsx", new Blob([XLSX.write(wb, { bookType: "xlsx", type: "array" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+        ok = await G.download(name + ".xlsx", XLSX.write(wb, { bookType: "xlsx", type: "array" }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
       }
-      G.toast(`${fs.length} ta poligon eksport qilindi (${kind === "kml" ? "WGS-84" : esc(info.name)})`);
+      if (ok) G.toast(`${fs.length} ta poligon eksport qilindi (${kind === "kml" ? "WGS-84" : esc(info.name)})`);
     } catch (e) { console.error(e); G.toast("Eksport xatosi: " + esc(e.message), true); }
   }
 

@@ -243,7 +243,7 @@
     wrap.innerHTML = `<div class="group ${collapsed ? "collapsed" : ""}">
       <div class="g-head" data-ract="toggle" role="button" tabindex="0" aria-expanded="${!collapsed}">${CARET}
         <span class="g-icon" style="background:#2e7d32">YH</span><span class="g-title">Yer hisoboti</span><span class="g-count">${C.total ? fmtA(C.total) : busy ? "…" : ""}</span>
-        <button class="g-up rp-xl" data-ract="xlsx" title="Yer hisobotini Excel'ga yuklab olish" aria-label="Excel'ga yuklab olish"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3v11m0 0-4-4m4 4 4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></div>
+        <button class="g-up rp-xl dl" data-ract="xlsx" title="Yer hisobotini Excel'ga yuklab olish" aria-label="Excel'ga yuklab olish"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3v11m0 0-4-4m4 4 4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></div>
       <div class="g-body">
         ${busy ? `<p class="hint rp-busy" role="status">${esc(status)}…</p>` : ""}
         <div class="rp-list">${rows.slice(0, NONE).join("")}</div>
@@ -312,9 +312,7 @@
       XLSX.utils.book_append_sheet(wb, w4, "Yozuvlar va toifalar");
       XLSX.utils.book_append_sheet(wb, w3, "Obyektlar");
       const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([XLSX.write(wb, { bookType: "xlsx", type: "array" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), download: `yer_hisoboti_${stamp}.xlsx` });
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      G.toast("Yer hisoboti Excel'ga yuklab olindi");
+      if (await G.download(`yer_hisoboti_${stamp}.xlsx`, XLSX.write(wb, { bookType: "xlsx", type: "array" }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) G.toast("Yer hisoboti Excel'ga yuklab olindi");
     } catch (e) { console.error(e); G.toast("Eksport xatosi: " + esc(e.message), true); }
   }
 

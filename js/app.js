@@ -1858,5 +1858,16 @@
     });
   });
 
-  window.geoportal = { rasUpdate, linkName, linkReady, linkPreview, autoZone, lat, map, sections, toast, dialog, esc, safeColor, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
+  /* ---------- Yuklab olish ----------
+     Portaldan fayl FAQAT shu funksiya orqali chiqadi: ruxsatni har safar server tekshiradi (auth.js, supabase/010_download.sql).
+     Yangi eksport qo'shilsa ham o'z yo'li bilan emas, G.download bilan qilinsin; tugmasiga "dl" klassi berilsin. true — fayl berildi. */
+  async function download(name, data, type) {
+    const why = window.GPAuth ? await window.GPAuth.noDownload() : "Yuklab olish ruxsati tekshirilmadi. Sahifani yangilang.";
+    if (why) { toast(why, true); return false; }
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type })), download: name });
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    return true;
+  }
+
+  window.geoportal = { download, rasUpdate, linkName, linkReady, linkPreview, autoZone, lat, map, sections, toast, dialog, esc, safeColor, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
 }

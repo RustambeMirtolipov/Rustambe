@@ -344,6 +344,11 @@ body:not(.can-draw) .pl-toifa{display:none}
 .cloud-mark.priv{color:#2f6fe0}
 /* Chizish huquqi faqat Tahrirlovchi va Administratorda */
 body:not(.can-draw) #drawbar,body:not(.can-draw) #drawHint,body:not(.can-draw) [data-pact=del],body:not(.can-draw) .g-up[data-act=upload],body:not(.can-draw) #dropHint{display:none!important}
+/* Yuklab olish faqat administrator va u ruxsat berganlarga: tugmalar, brauzerning o'z "Chop etish"i va jadvaldan nusxalash */
+body:not(.can-dl) .dl{display:none!important}
+body:not(.can-dl) #attr{user-select:none;-webkit-user-select:none}
+@media print{body:not(.can-dl)>*{display:none!important}}
+.utab .u-dl[aria-pressed=true],.utab .u-dl[aria-pressed=true]:hover{background:var(--accent);border-color:var(--accent);color:#fff}
 
 /* ---------- Xarita asboblari: o'lchov, jadval, chop etish ---------- */
 #maptools{position:absolute;left:10px;top:10px;z-index:6;display:flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px;box-shadow:0 6px 20px rgba(0,0,0,.25)}

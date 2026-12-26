@@ -5,7 +5,7 @@
   const $ = id => document.getElementById(id), esc = G.esc;
   const ROLES = { pending: "Kutilmoqda", viewer: "Ko'ruvchi", editor: "Tahrirlovchi", admin: "Administrator" };
   const SDK = "lib/vendor/supabase-2.120.1.js";
-  let sb = null, user = null, profile = null, remoteLoaded = false;
+  let sb = null, user = null, profile = null, remoteLoaded = false, mayDl = false;
 
   const role = () => profile?.role || "pending";
   const canView = () => ["viewer", "editor", "admin"].includes(role());
@@ -13,12 +13,32 @@
   const name = () => profile?.full_name || user?.email || "";
 
   /* ---------- Sarlavhadagi tugma ---------- */
-  const btn = $("authBtn");
+  const btn = $("authBtn"), noServer = () => !sb && !(cfg.url && cfg.key);
   // Chizish va tahrirlash faqat Tahrirlovchi va Administratorga (server ulanmagan bo'lsa — hammaga)
   function paintDraw() {
-    const on = !sb && !(cfg.url && cfg.key) ? true : canEdit();
+    const on = noServer() || canEdit();
     document.body.classList.toggle("can-draw", on);
     if (!on) G.draw?.stop?.();
+    document.body.classList.toggle("can-dl", noServer() || mayDl); // yuklab olish tugmalari (.dl)
+    if (!noServer() && !mayDl) window.GPPrint?.close();
+  }
+
+  /* ---------- Yuklab olish ruxsati: faqat administrator va u ruxsat berganlar (supabase/010_download.sql) ---------- */
+  async function checkDl() {
+    if (!sb || !user) return false;
+    const { data, error } = await sb.rpc("may_download");
+    if (!error) return data === true;
+    if (error.code === "PGRST202") return role() === "admin"; // 010 hali ishga tushirilmagan: faqat administrator
+    throw error;
+  }
+  // Har yuklab olishdan oldin serverdan qayta so'raladi: ruxsat olib qo'yilgan bo'lsa, sahifa yangilanmasa ham to'xtaydi.
+  // Qaytaradi: rad sababi yoki "" (mumkin)
+  async function noDownload() {
+    if (noServer()) return "";
+    try { mayDl = await checkDl(); }
+    catch (e) { console.error(e); return "Yuklab olish ruxsatini server tekshira olmadi. Internetni tekshirib, qayta urinib ko'ring."; }
+    paintDraw();
+    return mayDl ? "" : "Yuklab olish faqat administrator ruxsati bilan. Ruxsat uchun administratorga murojaat qiling.";
   }
   function paintBtn() {
     paintDraw();
@@ -184,14 +204,15 @@
   async function openUsers() {
     udlg.hidden = false;
     $("usersList").innerHTML = '<p class="hint">Yuklanmoqda…</p>';
-    const { data, error } = await sb.from("profiles").select("id,email,full_name,role,created_at").order("created_at");
+    const { data, error } = await sb.from("profiles").select("*").order("created_at");
     if (error) { $("usersList").innerHTML = `<p class="hint err">${esc(error.message)}</p>`; return; }
     const pend = data.filter(u => u.role === "pending").length;
     $("usersInfo").textContent = `${data.length} ta foydalanuvchi${pend ? ` · ${pend} tasi ruxsat kutmoqda` : ""}`;
-    $("usersList").innerHTML = `<table class="utab"><thead><tr><th>F.I.Sh / email</th><th>Sana</th><th>Rol</th><th></th></tr></thead><tbody>${data.map(u => `
+    $("usersList").innerHTML = `<table class="utab"><thead><tr><th>F.I.Sh / email</th><th>Sana</th><th>Rol</th><th>Yuklab olish</th><th></th></tr></thead><tbody>${data.map(u => `
       <tr data-id="${u.id}" class="${u.role === "pending" ? "pend" : ""}"><td><b>${esc(u.full_name || "—")}</b><br><small>${esc(u.email)}</small></td>
       <td><small>${new Date(u.created_at).toLocaleDateString("uz")}</small></td>
       <td>${u.id === user.id ? `<span class="rbadge">${ROLES[u.role]}</span>` : `<button type="button" class="dd-btn light sm" data-role="${u.role}">${ROLES[u.role]}</button>`}</td>
+      <td>${u.role === "admin" ? `<span class="rbadge">Doim</span>` : `<button type="button" class="u-act u-dl" data-dl aria-pressed="${!!u.can_download}" ${u.role === "pending" ? "disabled" : ""} title="${u.role === "pending" ? "Avval rol bering" : u.can_download ? "Ruxsatni olib qo'yish" : "Yuklab olishga ruxsat berish"}">${u.can_download ? "Ruxsat bor" : "Ruxsat yo'q"}</button>`}</td>
       <td>${u.id === user.id ? "" : `<button type="button" class="u-act" data-revoke ${u.role === "pending" ? "disabled" : ""} title="Rolni bekor qilish (Kutilmoqda holatiga)">Rolni olish</button><button type="button" class="u-act danger" data-udel data-name="${esc(u.full_name || u.email)}" title="Foydalanuvchini butunlay o'chirish">O'chirish</button>`}</td></tr>`).join("")}</tbody></table>`;
   }
   udlg.addEventListener("click", e => {
@@ -200,6 +221,12 @@
     if (rv) {
       const id = rv.closest("tr").dataset.id;
       return sb.from("profiles").update({ role: "pending" }).eq("id", id).then(({ error }) => { if (error) G.toast("Rol bekor qilinmadi: " + esc(error.message), true); openUsers(); });
+    }
+    const pd = e.target.closest("button[data-dl]");
+    if (pd) {
+      const on = pd.getAttribute("aria-pressed") !== "true";
+      pd.disabled = true;
+      return sb.from("profiles").update({ can_download: on }).eq("id", pd.closest("tr").dataset.id).then(({ error }) => { if (error) G.toast("Ruxsat o'zgarmadi: " + esc(error.message), true); openUsers(); });
     }
     const dl = e.target.closest("button[data-udel]");
     if (dl) {
@@ -303,7 +330,7 @@
       G.toast(`<b>${esc(rec.name)}</b> ${(rec.blob.size / 1048576).toFixed(0)} MB — 50 MB dan katta, faqat shu qurilmada saqlandi.`, true);
       return false;
     }
-    // Tahrirlovchi/admin yuklagani hammaga (mehmonga ham) ko'rinadi
+    // Tahrirlovchi/admin yuklagani rol berilgan hamma foydalanuvchiga ko'rinadi
     // Qishloq xo'jaligi kartasi (xizmat xaritasi) qaysi yo'l bilan yuklanmasin — faqat rol berilganlarga
     const acl = rec.sec === "qx";
     if (acl) rec.acl = "role";
@@ -340,8 +367,8 @@
   }
   async function sbGet(file) { const { data, error } = await sb.storage.from("rasters").download(file); if (error) throw error; return data; }
   async function loadRemote(force) {
-    // Hamma (mehmon ham) umumiy qatlamlarni ko'radi — qaysilari ekanini server (RLS) hal qiladi
-    if (!sb || (remoteLoaded && !force)) return;
+    // Qatlamlar faqat rol berilganlarga (supabase/011_no_guest.sql) — qaysilari ekanini server (RLS) hal qiladi
+    if (!sb || !canView() || (remoteLoaded && !force)) return;
     remoteLoaded = true;
     let q = await sb.from("layers").select("id,sec,name,kind,data,file,author,created_at,private").order("created_at");
     if (q.error && noMig(q.error)) q = await sb.from("layers").select("id,sec,name,kind,data,file,author,created_at").order("created_at");
@@ -423,17 +450,19 @@
   }
   // Tahrirlovchi va adminlarning chizmalari — boshqa ruxsatli foydalanuvchilarda faqat ko'rish uchun
   let hasAuthor = true;
+  const sec = () => G.sections.find(x => x.id === "imp");
+  function dropWs() {
+    for (const it of sec().items.filter(i => i.rec?.ws)) G.map.removeLayer(it.layer);
+    sec().items = sec().items.filter(i => !i.rec?.ws);
+  }
   async function loadOthers() {
-    // Hamma (ro'yxatdan o'tmagan mehmon ham) ko'radi — server faqat editor/admin chizmalarini beradi
     if (!sb || !migrated || !G.draw) return;
+    if (!canView()) { dropWs(); return G.render(); }
     const sel = cols => { const b = sb.from("workspace").select(cols); return user ? b.neq("user_id", user.id) : b; };
     let q = await sel("user_id,drawings,author,updated_at");
     if (q.error && /author/i.test(q.error.message)) { hasAuthor = false; q = await sel("user_id,drawings,updated_at"); }
     if (q.error) return console.error(q.error);
-    const sec = G.sections.find(x => x.id === "imp");
-    if (!sec) return;
-    for (const it of sec.items.filter(i => i.rec?.ws)) G.map.removeLayer(it.layer);
-    sec.items = sec.items.filter(i => !i.rec?.ws);
+    dropWs();
     for (const row of Array.isArray(q.data) ? q.data : []) {
       const feats = G.draw.fmt.readFeatures(row.drawings || { type: "FeatureCollection", features: [] });
       if (!feats.length) continue;
@@ -444,7 +473,7 @@
       layer.set("title", "Chizmalar — " + who);
       G.map.addLayer(layer);
       const polys = feats.filter(f => f.getGeometry().getType() === "Polygon").length;
-      sec.items.push({ id: "ws_" + row.user_id, title: `Chizmalar — ${who}`, layer, color: "#e0115f", extent: source.getExtent(),
+      sec().items.push({ id: "ws_" + row.user_id, title: `Chizmalar — ${who}`, layer, color: "#e0115f", extent: source.getExtent(),
         meta: `${feats.length} obyekt (${polys} poligon) · faqat ko'rish · ${new Date(row.updated_at).toLocaleString("uz")}`,
         rec: { ws: true, remote: true, author: who, kind: "vector" } });
     }
@@ -486,11 +515,12 @@
       if (error && same) return;
       profile = data;
     }
+    mayDl = await checkDl().catch(e => { console.error(e); return same && mayDl; });
     paintBtn();
     dropRemote();
     if (role() !== was) G.render();
     if (user && role() === "pending") G.toast("Hisobingiz administrator tasdiqlashini kutmoqda. Ruxsat berilgach, umumiy qatlamlar ko'rinadi.", true);
-    if (!user) { synced = wsTime = null; }
+    if (!user) { synced = wsTime = null; G.toast("Qatlam va chizmalarni ko'rish uchun tizimga kiring."); }
     await loadRemote(true);
     pullDrawings().then(loadOthers);
     if (canEdit()) syncAllLocal();
@@ -512,7 +542,7 @@
     ok += lk;
     sweeping = false;
     if (ok) G.render();
-    if (ok || big.length) G.toast([ok && `${ok} ta qatlam serverga chiqarildi — endi boshqalar ham ko'radi (🔒 belgilisini faqat ruxsatlilar)`,
+    if (ok || big.length) G.toast([ok && `${ok} ta qatlam serverga chiqarildi — endi rol berilgan foydalanuvchilar ham ko'radi`,
       big.length && `50 MB dan katta, serverga sig'madi (faqat shu kompyuterda): ${big.map(esc).join(", ")}`].filter(Boolean).join("<br>"), !!big.length);
   }
 
@@ -570,7 +600,7 @@
     if (ok) { dropRemote(); loadRemote(true); }
   }
 
-  window.GPAuth = { syncAll: () => { if (user && canEdit()) return syncAllLocal(); }, canEdit, canView, share, remove, autoSync, name, role };
+  window.GPAuth = { noDownload, syncAll: () => { if (user && canEdit()) return syncAllLocal(); }, canEdit, canView, share, remove, autoSync, name, role };
 
   paintDraw();
   if (cfg.url && cfg.key) {

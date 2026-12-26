@@ -409,14 +409,13 @@
       try { data = kind === "png" ? await new Promise((ok, no) => cv.toBlob(b => (b ? ok(b) : no(new Error("PNG yaratilmadi"))), "image/png")) : cv.toDataURL("image/jpeg", 0.92); }
       catch (e) { if (e.name !== "SecurityError") throw e; throw new Error("fon xarita manbasi rasmni nusxalashga ruxsat bermadi (CORS). Boshqa fon xaritani tanlab qayta urinib ko'ring."); }
       if (kind === "png") {
-        const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = name + ".png";
-        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        if (!await G.download(name + ".png", data)) return;
       } else {
         if (!window.jspdf) await G.loadScript("lib/vendor/jspdf-4.2.1.umd.min.js");
         const pdf = new window.jspdf.jsPDF({ orientation: L.w > L.h ? "landscape" : "portrait", unit: "mm", format: [L.w, L.h], compress: true });
         pdf.setProperties({ title: st.title || "Xarita", author: AUTHOR, creator: window.PORTAL?.name || "R-Portal", subject: `Masshtab ${fmtScale(scale)}` });
         pdf.addImage(data, "JPEG", 0, 0, L.w, L.h, undefined, "FAST");
-        pdf.save(name + ".pdf");
+        if (!await G.download(name + ".pdf", pdf.output("blob"))) return;
       }
       G.toast(`Tayyor: <b>${esc(name)}.${kind}</b>` + (tileErr ? ` — ${tileErr} ta fon plitkasi yuklanmadi (oq joy bo'lishi mumkin)` : ""), !!tileErr);
     } catch (e) {

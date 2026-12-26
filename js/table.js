@@ -17,8 +17,8 @@
       <label class="h-chk" title="Faqat xaritaning ko'rinib turgan qismidagi obyektlar"><input type="checkbox" id="atExtent"> Faqat ekrandagilar</label>
       <span id="atCount" class="at-count"></span>
       <span class="at-sp"></span>
-      <button class="btn ghost sm" type="button" data-at="csv" title="CSV (Excel'da ochiladi, ; ajratgich)">CSV</button>
-      <button class="btn ghost sm" type="button" data-at="xlsx" title="Excel (.xlsx)">Excel</button>
+      <button class="btn ghost sm dl" type="button" data-at="csv" title="CSV (Excel'da ochiladi, ; ajratgich)">CSV</button>
+      <button class="btn ghost sm dl" type="button" data-at="xlsx" title="Excel (.xlsx)">Excel</button>
       <button class="iconbtn sm" type="button" data-at="close" aria-label="Jadvalni yopish" title="Yopish">×</button>
     </div>
     <div class="at-body" id="atBody"><p class="at-empty">Qatlam tanlang.</p></div>`;
@@ -187,10 +187,6 @@
 
   /* ---------- Eksport ---------- */
   const fname = () => (cur.title.trim().replace(/[\\/:*?"<>|]+/g, "_") || "jadval");
-  function download(name, blob) {
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  }
   async function exportRows(kind) {
     if (!cur || !rows.length) return G.toast("Eksport qilinadigan qator yo'q", true);
     const all = geoCol ? [...cols, geoCol] : cols;
@@ -198,13 +194,13 @@
     const aoa = [[...(own ? [] : ["№"]), ...all], ...rows.map((f, i) => [...(own ? [] : [i + 1]), ...all.map(k => { const v = val(f, k); return k === geoCol && v != null ? +shownVal(f, k) : v ?? ""; })])];
     if (kind === "csv") {
       const q = v => { const s = String(v ?? ""); return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-      return download(fname() + ".csv", new Blob(["\ufeff" + aoa.map(r => r.map(q).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+      return G.download(fname() + ".csv", "\ufeff" + aoa.map(r => r.map(q).join(";")).join("\r\n"), "text/csv;charset=utf-8");
     }
     try {
       if (!window.XLSX) { G.toast("Excel moduli yuklanmoqda…"); await G.loadScript("lib/vendor/xlsx-0.20.3.full.min.js"); }
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), "Atributlar");
-      download(fname() + ".xlsx", new Blob([XLSX.write(wb, { bookType: "xlsx", type: "array" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      await G.download(fname() + ".xlsx", XLSX.write(wb, { bookType: "xlsx", type: "array" }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     } catch (e) { G.toast("Excel yaratilmadi: " + esc(e.message || e), true); }
   }
 
