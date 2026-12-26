@@ -804,7 +804,7 @@
   /* ---------- Fondagi varaq: portal boshqa ishlarga xalaqit bermasin ---------- */
   // Foydalanuvchi boshqa varaqqa o'tsa: yangi ortofoto ochilmaydi, hisob-kitob to'xtaydi; SLEEP_MS dan keyin katta qatlamlar
   // va rastrlar xotiradan ham chiqariladi. Portalga qaytilganda hammasi o'zi tiklanadi.
-  const SLEEP_MS = 120000;
+  const SLEEP_MS = 300000;
   let asleep = false, sleepT = null, sleeping = null;
   const awakeQ = [];
   const paused = () => document.hidden || asleep;

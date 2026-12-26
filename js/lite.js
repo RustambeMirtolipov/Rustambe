@@ -123,7 +123,7 @@
     }
     // Tizim keyin qo'lda almashtirilganda: eski tizimga qaytarib, yangisidan qayta hisoblanadi
     reproject(from, to) {
-      const L = Object.assign(new Layer(), this, { _f: null, _a: null, _g: null, _sf: null, mask: null, source: null, gz: null }), n = this.xy.length, s = L.src = new Float64Array(n), t = from === "EPSG:3857" ? null : proj4("EPSG:3857", from);
+      const L = Object.assign(new Layer(), this, { _f: null, _a: null, _g: null, _sf: null, mask: null, source: null, gz: null, disk: null }), n = this.xy.length, s = L.src = new Float64Array(n), t = from === "EPSG:3857" ? null : proj4("EPSG:3857", from);
       for (let i = 0; i < n; i += 2) { const x = this.xy[i] / 100, y = this.xy[i + 1] / 100, p = t ? t.forward([x, y]) : [x, y]; s[i] = p[0]; s[i + 1] = p[1]; }
       return L.project(to);
     }
@@ -307,26 +307,61 @@
       const blob = new Blob(["RPL1", new Uint32Array([head.length]), head, ...arrs]);
       return this.gz = await new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).blob();
     }
-    /* Uyqu: portal boshqa varaq ortida turganda katta massivlar xotiradan chiqariladi, qaytilganda siqilgan nusxadan tiklanadi.
-       Qatlam obyektining o'zi (filtr, uslub, tanlovlar) o'zgarmaydi. */
+    /* Uyqu: portal boshqa varaq ortida turganda katta massivlar xotiradan diskka (brauzerning yopiq papkasiga) ko'chiriladi,
+       qaytilganda o'sha yerdan o'qiladi. Disk ishlamasa — siqilgan nusxadan (sekinroq). Filtr, uslub va tanlovlar o'zgarmaydi. */
+    arrays(v) { // v berilsa — massivlarni o'rniga qo'yadi
+      const ks = ["xy", "box", "rEnd", "fEnd", "type"];
+      if (!v) return [...ks.map(k => this[k]), ...this.cols.map(c => c.num || c.idx)];
+      ks.forEach((k, i) => { this[k] = v[i]; });
+      this.cols.forEach((c, i) => { c[c.num ? "num" : "idx"] = v[ks.length + i]; });
+    }
     async sleep(still) {
       if (this.asleep) return;
-      if (!this.gz) await this.pack();
-      if (!still()) return; // siqish paytida foydalanuvchi qaytgan
+      if (!this.disk) this.disk = await Disk.put(this.arrays()).catch(e => (console.error(e), null));
+      if (!this.disk && !this.gz) await this.pack();
+      if (!still()) return; // yozish paytida foydalanuvchi qaytgan
       this.asleep = true; this.missed = false;
-      this.xy = this.box = this.rEnd = this.fEnd = this.type = this._f = this._sf = this._a = null;
-      for (const c of this.cols) c.num ? c.num = NOTHING : c.idx = null;
+      this._f = this._sf = this._a = null;
+      this.arrays(Array(5 + this.cols.length).fill(NOTHING));
     }
     async wake() {
       if (!this.asleep) return;
-      const L = await unpack(this.gz);
-      for (const k of ["xy", "box", "rEnd", "fEnd", "type"]) this[k] = L[k];
-      this.cols.forEach((c, i) => { c.num ? c.num = L.cols[i].num : c.idx = L.cols[i].idx; });
+      let v = this.disk && await Disk.get(this.disk).catch(e => (console.error(e), this.disk = null));
+      if (!v) { if (!this.gz) throw new Error("qatlam nusxasi topilmadi"); v = (await unpack(this.gz)).arrays(); }
+      this.arrays(v);
+      this._f = this._sf = this._a = null; // uyqu paytida hisoblangan bo'lsa — noto'g'ri
       this.asleep = false;
       if (this.missed) this.source?.refresh();
     }
   }
   const NOTHING = new Float64Array(0);
+  // Vaqtinchalik disk (OPFS): har varaqning o'z papkasi bor, yopilgan varaqlarniki keyingi ochilishda o'chiriladi
+  const Disk = (() => {
+    const ME = "r-uyqu-" + crypto.randomUUID(); let dir = null, n = 0;
+    const open = () => dir ||= (async () => {
+      const root = await navigator.storage.getDirectory();
+      await new Promise((ok, no) => { navigator.locks.request(ME, () => { ok(); return new Promise(() => {}); }).catch(no); }); // varaq yopilguncha band
+      const busy = new Set((await navigator.locks.query()).held.map(l => l.name));
+      for await (const k of root.keys()) if (k.startsWith("r-uyqu-") && !busy.has(k)) await root.removeEntry(k, { recursive: true }).catch(() => {});
+      return root.getDirectoryHandle(ME, { create: true });
+    })();
+    return {
+      clean: () => open(),
+      async put(arrs) {
+        const d = await open(), name = String(++n), h = await d.getFileHandle(name, { create: true }), w = await h.createWritable();
+        try { for (const a of arrs) await w.write(a); await w.close(); }
+        catch (e) { await w.abort().catch(() => {}); await d.removeEntry(name).catch(() => {}); throw e; }
+        return { h, parts: arrs.map(a => [a.constructor, a.byteLength]) };
+      },
+      async get({ h, parts }) {
+        const f = await h.getFile(), out = []; let o = 0;
+        if (f.size !== parts.reduce((s, p) => s + p[1], 0)) throw new Error("vaqtinchalik fayl buzilgan");
+        for (const [T, len] of parts) { out.push(new T(await f.slice(o, o + len).arrayBuffer())); o += len; }
+        return out;
+      }
+    };
+  })();
+  Disk.clean().catch(() => {}); // oldingi varaqlardan qolgan vaqtinchalik fayllar
   async function unpack(gz) {
     // Oqimdan to'g'ridan-to'g'ri tayyor massivlarga o'qiladi — ochilgan fayl xotirada ikkinchi nusxa bo'lib turmaydi
     const rd = gz.stream().pipeThrough(new DecompressionStream("gzip")).getReader(); let b = new Uint8Array(0), p = 0;
