@@ -57,6 +57,9 @@ Shu fayl kompyuter-serverdagi papkani faqat administrator ulashi, yopiq qatlam o
 
 Cheklov: bu portal tugmalarini yopadi. Ekranda ko'rinib turgan ma'lumot brauzerga yetib borgan bo'ladi, uni skrinshot yoki dasturchi vositalari bilan olishni to'liq to'sib bo'lmaydi. Maxfiy qatlamni ko'rish huquqining o'zini cheklang (8-qadam).
 
+## 11-qadam: mehmonga yopish
+`supabase/011_no_guest.sql`: qatlam, chizma va fayllarni faqat rol berilgan foydalanuvchilar (Ko'ruvchi, Tahrirlovchi, Administrator) ko'radi. Mehmon faqat fon xaritalar va ma'muriy chegaralarni ko'radi.
+
 ## Rollar
 | Rol | Huquqi |
 |---|---|

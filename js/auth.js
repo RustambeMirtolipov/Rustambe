@@ -330,7 +330,7 @@
       G.toast(`<b>${esc(rec.name)}</b> ${(rec.blob.size / 1048576).toFixed(0)} MB — 50 MB dan katta, faqat shu qurilmada saqlandi.`, true);
       return false;
     }
-    // Tahrirlovchi/admin yuklagani hammaga (mehmonga ham) ko'rinadi
+    // Tahrirlovchi/admin yuklagani rol berilgan hamma foydalanuvchiga ko'rinadi
     // Qishloq xo'jaligi kartasi (xizmat xaritasi) qaysi yo'l bilan yuklanmasin — faqat rol berilganlarga
     const acl = rec.sec === "qx";
     if (acl) rec.acl = "role";
@@ -367,8 +367,8 @@
   }
   async function sbGet(file) { const { data, error } = await sb.storage.from("rasters").download(file); if (error) throw error; return data; }
   async function loadRemote(force) {
-    // Hamma (mehmon ham) umumiy qatlamlarni ko'radi — qaysilari ekanini server (RLS) hal qiladi
-    if (!sb || (remoteLoaded && !force)) return;
+    // Qatlamlar faqat rol berilganlarga (supabase/011_no_guest.sql) — qaysilari ekanini server (RLS) hal qiladi
+    if (!sb || !canView() || (remoteLoaded && !force)) return;
     remoteLoaded = true;
     let q = await sb.from("layers").select("id,sec,name,kind,data,file,author,created_at,private").order("created_at");
     if (q.error && noMig(q.error)) q = await sb.from("layers").select("id,sec,name,kind,data,file,author,created_at").order("created_at");
@@ -450,17 +450,19 @@
   }
   // Tahrirlovchi va adminlarning chizmalari — boshqa ruxsatli foydalanuvchilarda faqat ko'rish uchun
   let hasAuthor = true;
+  const sec = () => G.sections.find(x => x.id === "imp");
+  function dropWs() {
+    for (const it of sec().items.filter(i => i.rec?.ws)) G.map.removeLayer(it.layer);
+    sec().items = sec().items.filter(i => !i.rec?.ws);
+  }
   async function loadOthers() {
-    // Hamma (ro'yxatdan o'tmagan mehmon ham) ko'radi — server faqat editor/admin chizmalarini beradi
     if (!sb || !migrated || !G.draw) return;
+    if (!canView()) { dropWs(); return G.render(); }
     const sel = cols => { const b = sb.from("workspace").select(cols); return user ? b.neq("user_id", user.id) : b; };
     let q = await sel("user_id,drawings,author,updated_at");
     if (q.error && /author/i.test(q.error.message)) { hasAuthor = false; q = await sel("user_id,drawings,updated_at"); }
     if (q.error) return console.error(q.error);
-    const sec = G.sections.find(x => x.id === "imp");
-    if (!sec) return;
-    for (const it of sec.items.filter(i => i.rec?.ws)) G.map.removeLayer(it.layer);
-    sec.items = sec.items.filter(i => !i.rec?.ws);
+    dropWs();
     for (const row of Array.isArray(q.data) ? q.data : []) {
       const feats = G.draw.fmt.readFeatures(row.drawings || { type: "FeatureCollection", features: [] });
       if (!feats.length) continue;
@@ -471,7 +473,7 @@
       layer.set("title", "Chizmalar — " + who);
       G.map.addLayer(layer);
       const polys = feats.filter(f => f.getGeometry().getType() === "Polygon").length;
-      sec.items.push({ id: "ws_" + row.user_id, title: `Chizmalar — ${who}`, layer, color: "#e0115f", extent: source.getExtent(),
+      sec().items.push({ id: "ws_" + row.user_id, title: `Chizmalar — ${who}`, layer, color: "#e0115f", extent: source.getExtent(),
         meta: `${feats.length} obyekt (${polys} poligon) · faqat ko'rish · ${new Date(row.updated_at).toLocaleString("uz")}`,
         rec: { ws: true, remote: true, author: who, kind: "vector" } });
     }
@@ -518,7 +520,7 @@
     dropRemote();
     if (role() !== was) G.render();
     if (user && role() === "pending") G.toast("Hisobingiz administrator tasdiqlashini kutmoqda. Ruxsat berilgach, umumiy qatlamlar ko'rinadi.", true);
-    if (!user) { synced = wsTime = null; }
+    if (!user) { synced = wsTime = null; G.toast("Qatlam va chizmalarni ko'rish uchun tizimga kiring."); }
     await loadRemote(true);
     pullDrawings().then(loadOthers);
     if (canEdit()) syncAllLocal();
@@ -540,7 +542,7 @@
     ok += lk;
     sweeping = false;
     if (ok) G.render();
-    if (ok || big.length) G.toast([ok && `${ok} ta qatlam serverga chiqarildi — endi boshqalar ham ko'radi (🔒 belgilisini faqat ruxsatlilar)`,
+    if (ok || big.length) G.toast([ok && `${ok} ta qatlam serverga chiqarildi — endi rol berilgan foydalanuvchilar ham ko'radi`,
       big.length && `50 MB dan katta, serverga sig'madi (faqat shu kompyuterda): ${big.map(esc).join(", ")}`].filter(Boolean).join("<br>"), !!big.length);
   }
 
