@@ -123,7 +123,7 @@
     }
     // Tizim keyin qo'lda almashtirilganda: eski tizimga qaytarib, yangisidan qayta hisoblanadi
     reproject(from, to) {
-      const L = Object.assign(new Layer(), this, { _f: null, _a: null, _g: null, _sf: null, mask: null, source: null }), n = this.xy.length, s = L.src = new Float64Array(n), t = from === "EPSG:3857" ? null : proj4("EPSG:3857", from);
+      const L = Object.assign(new Layer(), this, { _f: null, _a: null, _g: null, _sf: null, mask: null, source: null, gz: null }), n = this.xy.length, s = L.src = new Float64Array(n), t = from === "EPSG:3857" ? null : proj4("EPSG:3857", from);
       for (let i = 0; i < n; i += 2) { const x = this.xy[i] / 100, y = this.xy[i + 1] / 100, p = t ? t.forward([x, y]) : [x, y]; s[i] = p[0]; s[i + 1] = p[1]; }
       return L.project(to);
     }
@@ -238,6 +238,7 @@
 
     /* Plitka: shu qismdagi obyektlar. Ekranda 1–2 px dan kichiklari bitta umumiy shaklga yig'iladi. */
     tile(ext, res, exact) {
+      if (this.asleep) { this.missed = true; return []; }
       const RF = ol.render.Feature, pad = res * 8, k = 100, out = [], b = this.box, xy = this.xy;
       const x0 = (ext[0] - pad) * k, y0 = (ext[1] - pad) * k, x1 = (ext[2] + pad) * k, y1 = (ext[3] + pad) * k;
       const cell = res * k, W = Math.ceil((x1 - x0) / cell) + 1, H = Math.ceil((y1 - y0) / cell) + 1, tol = exact ? 0 : 0.6 * res * k;
@@ -286,7 +287,9 @@
     }
     olLayer(style, zIndex) {
       const MAXZ = 16;
-      const source = this.source = new ol.source.VectorTile({ format: new ol.format.GeoJSON(), wrapX: false, maxZoom: MAXZ, tileSize: 512,
+      // overlaps: false — OpenLayers poligonlarni 200 tadan guruhlab bo'yaydi. Aks holda har biri alohida bo'yaladi: 3,5 mln poligonli
+      // qatlamda bitta ko'rinishga 43 ming amal, videokarta (u butun Chrome uchun bitta) soniyalab band bo'lib, boshqa varaqlar ham sekinlashadi.
+      const source = this.source = new ol.source.VectorTile({ format: new ol.format.GeoJSON(), wrapX: false, maxZoom: MAXZ, tileSize: 512, overlaps: false,
         tileUrlFunction: c => c.join("/"),
         tileLoadFunction: tile => tile.setLoader((ext, res) => tile.setFeatures(this.tile(ext, res, tile.getTileCoord()[0] >= MAXZ))) });
       source.getFeatures = () => this.visible();
@@ -302,21 +305,49 @@
       const arrs = [d, this.rEnd, this.fEnd, this.type, ...this.cols.map(c => c.num || c.idx)];
       const head = new TextEncoder().encode(JSON.stringify({ v: 1, outer: this.outer, cols: this.cols.map(c => c.num ? { label: c.label } : { label: c.label, vals: c.vals }), len: arrs.map(a => a.length) }));
       const blob = new Blob(["RPL1", new Uint32Array([head.length]), head, ...arrs]);
-      return new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+      return this.gz = await new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+    }
+    /* Uyqu: portal boshqa varaq ortida turganda katta massivlar xotiradan chiqariladi, qaytilganda siqilgan nusxadan tiklanadi.
+       Qatlam obyektining o'zi (filtr, uslub, tanlovlar) o'zgarmaydi. */
+    async sleep(still) {
+      if (this.asleep) return;
+      if (!this.gz) await this.pack();
+      if (!still()) return; // siqish paytida foydalanuvchi qaytgan
+      this.asleep = true; this.missed = false;
+      this.xy = this.box = this.rEnd = this.fEnd = this.type = this._f = this._sf = this._a = null;
+      for (const c of this.cols) c.num ? c.num = NOTHING : c.idx = null;
+    }
+    async wake() {
+      if (!this.asleep) return;
+      const L = await unpack(this.gz);
+      for (const k of ["xy", "box", "rEnd", "fEnd", "type"]) this[k] = L[k];
+      this.cols.forEach((c, i) => { c.num ? c.num = L.cols[i].num : c.idx = L.cols[i].idx; });
+      this.asleep = false;
+      if (this.missed) this.source?.refresh();
     }
   }
+  const NOTHING = new Float64Array(0);
   async function unpack(gz) {
-    const buf = await new Response(gz.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
-    const u = new Uint8Array(buf);
-    if (String.fromCharCode(...u.subarray(0, 4)) !== "RPL1") throw new Error("yengil qatlam fayli buzilgan");
-    const hl = new DataView(buf).getUint32(4, true), h = JSON.parse(new TextDecoder().decode(u.subarray(8, 8 + hl)));
-    let p = 8 + hl, k = 0;
-    const next = T => { const n = h.len[k++] * T.BYTES_PER_ELEMENT, a = new T(buf.slice(p, p + n)); p += n; return a; };
+    // Oqimdan to'g'ridan-to'g'ri tayyor massivlarga o'qiladi — ochilgan fayl xotirada ikkinchi nusxa bo'lib turmaydi
+    const rd = gz.stream().pipeThrough(new DecompressionStream("gzip")).getReader(); let b = new Uint8Array(0), p = 0;
+    const bytes = async n => {
+      const out = new Uint8Array(n); let o = 0;
+      while (o < n) {
+        if (p === b.length) { const { value, done } = await rd.read(); if (done) throw new Error("yengil qatlam fayli buzilgan"); b = value; p = 0; }
+        const m = Math.min(n - o, b.length - p); out.set(b.subarray(p, p + m), o); o += m; p += m;
+      }
+      return out;
+    };
+    if (String.fromCharCode(...await bytes(4)) !== "RPL1") throw new Error("yengil qatlam fayli buzilgan");
+    const h = JSON.parse(new TextDecoder().decode(await bytes(new DataView((await bytes(4)).buffer).getUint32(0, true))));
+    let k = 0;
+    const next = async T => new T((await bytes(h.len[k++] * T.BYTES_PER_ELEMENT)).buffer);
     const L = new Layer(); L.outer = h.outer;
-    const xy = L.xy = next(Int32Array); for (let i = 2; i < xy.length; i++) xy[i] += xy[i - 2];
-    L.rEnd = next(Uint32Array); L.fEnd = next(Uint32Array); L.type = next(Uint8Array); L.n = L.type.length;
-    L.cols = h.cols.map(c => c.vals ? { label: c.label, vals: c.vals, idx: next(Uint32Array) } : { label: c.label, num: next(Float64Array) });
-    L.index();
+    const xy = L.xy = await next(Int32Array); for (let i = 2; i < xy.length; i++) xy[i] += xy[i - 2];
+    L.rEnd = await next(Uint32Array); L.fEnd = await next(Uint32Array); L.type = await next(Uint8Array); L.n = L.type.length;
+    L.cols = [];
+    for (const c of h.cols) L.cols.push(c.vals ? { label: c.label, vals: c.vals, idx: await next(Uint32Array) } : { label: c.label, num: await next(Float64Array) });
+    L.index(); L.gz = gz;
     return L;
   }
   function signed(r) { let a = 0; const ox = r[0][0], oy = r[0][1]; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - ox) * (r[i][1] - oy) - (r[i][0] - ox) * (r[j][1] - oy); return a / 2; }
