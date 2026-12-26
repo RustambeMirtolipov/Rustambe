@@ -801,6 +801,45 @@
     return { name: r.name, warn: w, item };
   }
 
+  /* ---------- Fondagi varaq: portal boshqa ishlarga xalaqit bermasin ---------- */
+  // Foydalanuvchi boshqa varaqqa o'tsa: yangi ortofoto ochilmaydi, hisob-kitob to'xtaydi; SLEEP_MS dan keyin katta qatlamlar
+  // va rastrlar xotiradan ham chiqariladi. Portalga qaytilganda hammasi o'zi tiklanadi.
+  const SLEEP_MS = 120000;
+  let asleep = false, sleepT = null, sleeping = null;
+  const awakeQ = [];
+  const paused = () => document.hidden || asleep;
+  const awake = () => paused() ? new Promise(ok => awakeQ.push(ok)) : Promise.resolve();
+  const allLt = () => sections.flatMap(s => s.items).filter(i => i.lt).map(i => i.lt);
+  async function goSleep() {
+    if (!document.hidden || asleep) return;
+    asleep = true;
+    lazyR.forEach(rasUnload);
+    for (const lt of allLt()) { if (!document.hidden) return; try { await lt.sleep(() => document.hidden); } catch (e) { console.error(e); } }
+  }
+  async function wakeUp() {
+    clearTimeout(sleepT);
+    if (asleep) {
+      const cover = document.createElement("div"); cover.className = "modal wake"; cover.setAttribute("role", "status");
+      cover.innerHTML = `<div class="modal-box pr-busy"><span class="spin"></span><b>Qatlamlar tiklanmoqda…</b><p>Siz boshqa varaqda ishlaganingizda portal xotirani bo'shatgan edi.</p></div>`;
+      if (allLt().some(l => l.asleep)) document.body.append(cover);
+      await sleeping;
+      const bad = [];
+      for (const i of sections.flatMap(s => s.items)) if (i.lt?.asleep) { try { await i.lt.wake(); } catch (e) { console.error(e); bad.push(i.title); } }
+      cover.remove(); asleep = false;
+      if (bad.length) toast(`Tiklanmadi: ${bad.map(esc).join(", ")} — sahifani yangilang (F5)`, true);
+    }
+    if (document.hidden) return onVis();
+    rasUpdate(); awakeQ.splice(0).forEach(f => f());
+  }
+  let waking = null;
+  function onVis() {
+    clearTimeout(sleepT);
+    if (document.hidden) sleepT = setTimeout(() => { sleeping = goSleep(); }, SLEEP_MS);
+    else waking ||= wakeUp().finally(() => { waking = null; });
+  }
+  document.addEventListener("visibilitychange", onVis);
+  if (document.hidden) onVis();
+
   /* ---------- Rastrlar: xotirani tejash ---------- */
   // Bir vaqtda faqat RAS_MAX ta rastr ochiq turadi; boshqalari ekranda ramka (footprint) bo'lib ko'rinadi.
   // Ma'lumot (brauzer xotirasi yoki server) o'zgarmaydi — faqat ochish/yopish.
@@ -841,6 +880,9 @@
   let pvRun = 0; const pvWait = [];
   const pvSlot = () => new Promise(ok => { if (pvRun < 2) { pvRun++; ok(); } else pvWait.push(ok); });
   const pvFree = () => { const n = pvWait.shift(); n ? n() : pvRun--; };
+  // .tif ni ochish (LZW, Deflate, JPEG) alohida oqimda — xarita va sahifa qotmaydi
+  let tifPool = null;
+  const pool = () => { if (tifPool === null) { try { tifPool = new GeoTIFF.Pool(2); } catch (e) { console.error(e); tifPool = undefined; } } return tifPool; };
   const pvKey = rec => (rec.link ? rec.link.dir + "/" + rec.link.path : rec.pid || rec.name) + "|" + (rec.size || []).join("x");
   async function readRGBA(img, win, w, h) {
     // Gorizontal bo'laklab o'qiladi — katta faylda ham xotira ko'p ketmaydi
@@ -849,7 +891,7 @@
     const nd = img.getGDALNoData ? img.getGDALNoData() : null, spp = img.getSamplesPerPixel();
     const bits = (img.getBitsPerSample && img.getBitsPerSample()) || 8;
     if (bits !== 8) {
-      const [band] = await img.readRasters({ window: win, width: w, height: h, samples: [0] });
+      const [band] = await img.readRasters({ window: win, width: w, height: h, samples: [0], pool: pool() });
       let mn = Infinity, mx = -Infinity; for (const v of band) if (v !== nd && isFinite(v)) { if (v < mn) mn = v; if (v > mx) mx = v; }
       const k = mx > mn ? 255 / (mx - mn) : 0, out = ctx.createImageData(w, h);
       for (let i = 0; i < band.length; i++) { const v = band[i], g = (v - mn) * k; out.data[i * 4] = out.data[i * 4 + 1] = out.data[i * 4 + 2] = g; out.data[i * 4 + 3] = v === nd || !isFinite(v) ? 0 : 255; }
@@ -859,7 +901,7 @@
     for (let y = 0; y < h; y += band) {
       const hh = Math.min(band, h - y);
       const y0 = win[1] + Math.floor(y * srcH / h), y1 = Math.max(y0 + 1, win[1] + Math.floor((y + hh) * srcH / h));
-      const rgb = await img.readRGB({ window: [win[0], y0, win[2], Math.min(win[3], y1)], width: w, height: hh, interleave: true, enableAlpha: spp === 4 });
+      const rgb = await img.readRGB({ window: [win[0], y0, win[2], Math.min(win[3], y1)], width: w, height: hh, interleave: true, enableAlpha: spp === 4, pool: pool() });
       const n = w * hh, st = rgb.length / n, out = ctx.createImageData(w, hh);
       for (let i = 0; i < n; i++) {
         const r = rgb[i * st], g = rgb[i * st + 1], b = rgb[i * st + 2];
@@ -907,7 +949,7 @@
   const pickLevel = (imgs, w) => imgs.findLast(m => m.getWidth() >= w) || imgs[0];
   async function pvOpen(it, img, code, imgs = [img]) {
     const L = it.lazy, rec = it.rec, W = img.getWidth(), H = img.getHeight();
-    const key = pvKey(rec), lo = !!L.lo, PX = lo ? PV_LO : PV_PX;
+    const lo = !!L.lo, key = pvKey(rec) + (lo && L.mt ? "|" + L.mt : ""), PX = lo ? PV_LO : PV_PX;
     let blob = (lo ? pvCacheLo : pvCache).get(key);
     if (!blob && rec.getPv) { // kompyuter-serverda tayyor ko'rinish bor — butun fayl yuklab olinmaydi
       blob = await rec.getPv().catch(e => (console.error(e), null));
@@ -921,6 +963,7 @@
         blob = await cvBlob(await readRGBA(lv, [0, 0, lv.getWidth(), lv.getHeight()], Math.max(1, Math.round(W * s)), Math.max(1, Math.round(H * s))));
       } finally { pvFree(); }
     }
+    if (lo && L.mt && !pvCacheLo.has(key)) DB.put({ pid: "pv|" + pvKey(rec), sec: "__pv", t: Date.now(), key, blob }).catch(e => console.error(e)); // keyingi safar .tif qayta ochilmaydi
     pvKeep(lo, key, blob);
     if (!L.want) return null;
     const url = URL.createObjectURL(blob); it.urls.push(url);
@@ -975,7 +1018,7 @@
       if (rec.link) {
         try { lf = await linkFile(rec); }
         catch (e) { if (e.needPerm) { L.needPerm = true; permHint(); return; } throw e; }
-        L.needPerm = false;
+        L.needPerm = false; L.mt = lf.lastModified;
       }
       if (rec.link && !rec.cog) {
         let url;
@@ -1001,7 +1044,7 @@
       if (real) {} else if (rec.cog) {
         const src = lf ? { blob: lf } : rec.blob ? { blob: rec.blob } : { url: await rec.getUrl() };
         const source = new ol.source.GeoTIFF({ sources: [src], projection: code, convertToRGB: "auto", interpolate: true });
-        real = new ol.layer.WebGLTile({ zIndex: 10, source });
+        real = new ol.layer.WebGLTile({ zIndex: 10, source, cacheSize: 192 }); // standart 512 ta — har surat videokarta xotirasidan yuzlab MB oladi
         source.on("change", async () => {
           if (source.getState() !== "error") return;
           // URL bo'yicha qism-qism o'qib bo'lmasa — bir marta to'liq olib ko'riladi
@@ -1081,6 +1124,7 @@
   let rasT = null;
   const rasUpdate = () => { clearTimeout(rasT); rasT = setTimeout(rasRun, 120); };
   function rasRun() {
+    if (paused()) return; // qaytilganda wakeUp o'zi chaqiradi
     const size = map.getSize(); if (!size) return;
     const view = map.getView(), res = view.getResolution(), vext = view.calculateExtent(size);
     const live = new Set(sections.flatMap(s => s.items));
@@ -1197,6 +1241,9 @@
     recs.sort((a, b) => a.t - b.t);
     let n = 0; const bad = [];
     for (const rec of recs) if (rec.sec === "__dir" && rec.handle) dirs.set(rec.pid, rec.handle);
+    // Ortofotolarning tayyor kichik nusxalari; qatlami o'chirilganlari tozalanadi
+    const linked = new Set(recs.filter(r => r.link).map(r => "pv|" + pvKey(r)));
+    for (const r of recs) if (r.sec === "__pv") linked.has(r.pid) ? pvCacheLo.set(r.key, r.blob) : DB.del(r.pid).catch(e => console.error(e));
     const big = [];
     for (const rec of recs) {
       const sec = sections.find(x => x.id === rec.sec && x.upload);
@@ -1210,6 +1257,7 @@
     render();
     if (n) toast(`Saqlangan ${n} ta qatlam tiklandi${big.length ? ` · ${big.length} ta katta qatlam ochilmoqda…` : ""}`);
     for (const [rec, sec] of big) {
+      await awake(); // varaq hali ochilmagan bo'lsa, katta qatlam xotiraga olinmaydi
       try { const lt = rec.lite ? await LITE.unpack(rec.gjz) : LITE.canFull(rec) && await LITE.fromGeojsonGz(rec.gjz); if (!lt) rec.gj = await gzToGj(rec.gjz); const it = buildItem(rec, sec, lt); rec.gj = null; sec.items.unshift(it); render(); }
       catch (e) { rec.gj = null; console.error(e); bad.push(rec.name); }
     }
@@ -1869,5 +1917,5 @@
     return true;
   }
 
-  window.geoportal = { download, rasUpdate, linkName, linkReady, linkPreview, autoZone, lat, map, sections, toast, dialog, esc, safeColor, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
+  window.geoportal = { awake, paused, download, rasUpdate, linkName, linkReady, linkPreview, autoZone, lat, map, sections, toast, dialog, esc, safeColor, busy: false, buildItem, render, saveRec, openDd, closeDd, adminLookup, xyInfo, toXY, loadScript, sysKey: () => sys, fmtAll: ll => fmtAll(ll), sysTitle: () => SYS[sys].title };
 }

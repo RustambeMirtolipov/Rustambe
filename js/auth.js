@@ -402,6 +402,7 @@
     // Katta vektor qatlamlar (siqilgan fayl) — ro'yxat chiqqandan keyin, birma-bir
     (async () => {
       for (const { row, rec, sec, pc } of big) {
+        await G.awake();
         try {
           const b = pc ? await PC.get(pc) : await sbGet(row.file);
           const lt = rec.lite ? await LITE.unpack(b) : !rec.small && LITE.canFull(rec) && await LITE.fromGeojsonGz(b);

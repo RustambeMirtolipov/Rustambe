@@ -46,7 +46,7 @@
   const breathe = () => new Promise(r => { waits.push(r); mc.port2.postMessage(0); });
   let slice = 0;
   const tired = () => performance.now() - slice > 12;
-  const rest = async () => { await breathe(); slice = performance.now(); };
+  const rest = async () => { await breathe(); await G.awake(); slice = performance.now(); };
 
   /* ---------- 1-qadam: qatlamni o'qish. Natija saqlanadi, qatlam o'zgarmasa qayta o'qilmaydi ---------- */
   // lv: 0 — aniq berilgan toifa, 1 — ustundan, 2 — qatlam nomi/guruhidan, 3 — aniqlanmagan
@@ -190,6 +190,7 @@
   }
   const allSig = () => JSON.stringify([drawRev, G.toifaDefault(), layers().map(L => [L.key, L.it.title, L.link ?? null, sigOf(L)])]);
   async function run() {
+    if (G.paused()) { await G.awake(); return later(); }
     if (busy) { again = true; return; }
     const sig = allSig(); if (sig === lastSig) return;
     busy = true; status = "hisoblanmoqda"; render();
