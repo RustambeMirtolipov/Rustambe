@@ -16,7 +16,7 @@
     <button type="button" data-mt="clear" title="O'lchovlarni tozalash" hidden>${ICON('<path d="M6 6l12 12M18 6 6 18"/>')}</button>
     <i class="mt-sep"></i>
     <button type="button" data-mt="table" title="Atribut jadvali">${ICON('<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9h18M3 14h18M9 4v16"/>')}<span>Jadval</span></button>
-    <button type="button" data-mt="print" title="Chop etish: A4/A3 PDF, shtamp va masshtab bilan">${ICON('<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="1.5"/><path d="M7 14h10v7H7Z"/>')}<span>Chop</span></button>`;
+    <button type="button" class="dl" data-mt="print" title="Chop etish: A4/A3 PDF, shtamp va masshtab bilan">${ICON('<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="1.5"/><path d="M7 14h10v7H7Z"/>')}<span>Chop</span></button>`;
   document.getElementById("mapWrap").appendChild(bar);
   const btn = k => bar.querySelector(`[data-mt="${k}"]`);
   bar.addEventListener("click", e => {

@@ -157,12 +157,12 @@
     { id: "undo", t: "Bekor qilish (Ctrl+Z)", i: ICON('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'), cmd: true },
     { id: "redo", t: "Qaytarish (Ctrl+Y)", i: ICON('<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>'), cmd: true },
     { id: "labels", t: "O'lcham yozuvlari", i: ICON('<path d="M3 17h18M3 17v-3M21 17v-3M8 17v-2M13 17v-2M17 17v-2"/><path d="M8 8h8M12 8v-3"/>'), cmd: true },
-    { id: "export", t: "Yuklab olish (DXF / GeoJSON / KML)", i: ICON('<path d="M12 4v11M7 10l5 5 5-5M4 20h16"/>'), cmd: true },
+    { id: "export", dl: true, t: "Yuklab olish (DXF / GeoJSON / KML)", i: ICON('<path d="M12 4v11M7 10l5 5 5-5M4 20h16"/>'), cmd: true },
     { id: "import", t: "Ochish (GeoJSON / KML)", i: ICON('<path d="M12 20V9M7 14l5-5 5 5M4 4h16"/>'), cmd: true },
     { id: "clear", t: "Hammasini tozalash", i: ICON('<path d="M4 20h16M6 16 16 6l3 3-10 10H6Z"/>'), cmd: true }
   ];
   const bar = $("drawbar");
-  bar.innerHTML = TOOLS.map(t => t.g ? `<div class="db-g">${t.g}</div>` : `<button type="button" data-tool="${t.id}" title="${t.t}" aria-label="${t.t}" aria-pressed="false">${t.i}</button>`).join("") +
+  bar.innerHTML = TOOLS.map(t => t.g ? `<div class="db-g">${t.g}</div>` : `<button type="button"${t.dl ? ' class="dl"' : ""} data-tool="${t.id}" title="${t.t}" aria-label="${t.t}" aria-pressed="false">${t.i}</button>`).join("") +
     `<button type="button" class="db-toggle" data-tool="collapse" title="Panelni yig'ish" aria-label="Panelni yig'ish">${ICON('<path d="m9 6 6 6-6 6"/>')}</button>`;
   const fileIn = Object.assign(document.createElement("input"), { type: "file", accept: ".geojson,.json,.kml", hidden: true });
   document.body.appendChild(fileIn);
@@ -203,10 +203,10 @@
     chip.hidden = !n || !document.body.classList.contains("can-draw");
     if (n) {
       const types = new Set([...selected].map(f => f.getGeometry().getType())), poly = types.has("Polygon"), lin = poly || types.has("LineString");
-      const B = (a, t, ttl) => `<button type="button" data-sc="${a}" title="${ttl}">${t}</button>`;
+      const B = (a, t, ttl, cls = "") => `<button type="button" class="${cls}" data-sc="${a}" title="${ttl}">${t}</button>`;
       chip.innerHTML = `<b title="Tanlangan obyektlar">${n} ta tanlandi</b>`
-        + (G.polyExport && poly ? B("shp", ".shp", "Tanlangan poligon(lar)ni Shapefile (.shp, zip) qilib yuklab olish") : "")
-        + (G.objTools && lin ? B("cat", "Katalog", "Burilish nuqtalari katalogi: X, Y, tomon uzunligi, direksion burchak (Excel yoki PDF)") : "")
+        + (G.polyExport && poly ? B("shp", ".shp", "Tanlangan poligon(lar)ni Shapefile (.shp, zip) qilib yuklab olish", "dl") : "")
+        + (G.objTools && lin ? B("cat", "Katalog", "Burilish nuqtalari katalogi: X, Y, tomon uzunligi, direksion burchak (Excel yoki PDF)", "dl") : "")
         + (G.objTools ? B("buf", "Bufer", "Tanlangan obyekt atrofida belgilangan masofada bufer zona (poligon) yasash") : "")
         + (G.objTools ? B("attr", "Atribut", "Nomi, kadastr raqami, izoh") : "")
         + (G.objTools && types.size && !(types.size === 1 && types.has("Point")) ? B("style", "Rang", "Chegara va zalivka rangini alohida o'zgartirish") : "")
@@ -598,10 +598,6 @@
   }
 
   /* ---------- Buyruqlar ---------- */
-  function download(name, text, type) {
-    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type })), download: name });
-    document.body.appendChild(a); a.click(); a.remove();
-  }
   function cmd(id) {
     if (id === "undo") return undo();
     if (id === "xy") return G.objTools?.xyInput();
@@ -615,10 +611,10 @@
         { value: "dxf", label: `DXF — AutoCAD (${sysName})` },
         { value: "geojson", label: "GeoJSON (WGS-84)" },
         { value: "kml", label: "KML — Google Earth (WGS-84)" }
-      ], null, v => {
-        if (v === "dxf") { const r = toDxf(); download(`chizmalar_${stamp}_${r.name.replace(/[^A-Za-z0-9-]+/g, "_")}.dxf`, r.s, "application/dxf"); return G.toast(`DXF yuklab olindi: ${G.esc(r.name)}, metr`); }
-        if (v === "geojson") return download(`chizmalar_${stamp}.geojson`, fmt.writeFeatures(clean(), { decimals: 8 }), "application/geo+json");
-        download(`chizmalar_${stamp}.kml`, new ol.format.KML({ extractStyles: false }).writeFeatures(clean(), { featureProjection: "EPSG:3857" }), "application/vnd.google-earth.kml+xml");
+      ], null, async v => {
+        if (v === "dxf") { const r = toDxf(); if (await G.download(`chizmalar_${stamp}_${r.name.replace(/[^A-Za-z0-9-]+/g, "_")}.dxf`, r.s, "application/dxf")) G.toast(`DXF yuklab olindi: ${G.esc(r.name)}, metr`); return; }
+        if (v === "geojson") return G.download(`chizmalar_${stamp}.geojson`, fmt.writeFeatures(clean(), { decimals: 8 }), "application/geo+json");
+        G.download(`chizmalar_${stamp}.kml`, new ol.format.KML({ extractStyles: false }).writeFeatures(clean(), { featureProjection: "EPSG:3857" }), "application/vnd.google-earth.kml+xml");
       });
     }
     if (id === "import") { fileIn.value = ""; return fileIn.click(); }

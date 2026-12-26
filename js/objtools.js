@@ -52,10 +52,6 @@
   const infoFor = fs => G.xyInfo(ol.proj.toLonLat(ol.extent.getCenter(fs.reduce((e, f) => ol.extent.extend(e, f.getGeometry().getExtent()), ol.extent.createEmpty()))));
   const titleOf = (f, i) => f.get("№") ? `№${f.get("№")}` : f.get("Nomi") || `Obyekt ${i + 1}`;
   const stamp = () => { const d = new Date(), p = v => String(v).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`; };
-  function download(name, blob) {
-    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  }
   const fileName = fs => (fs.length === 1 ? `katalog_${titleOf(fs[0], 0).replace("№", "No").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "")}` : "katalog") + "_" + stamp();
 
   /* ---------- 1. Burilish nuqtalari katalogi ---------- */
@@ -89,8 +85,7 @@
       let name = t.replace(/[\\/?*[\]:]/g, "").slice(0, 28) || `Obyekt ${i + 1}`; while (used.has(name)) name += "_"; used.add(name);
       XLSX.utils.book_append_sheet(wb, ws, name);
     });
-    download(fileName(fs) + ".xlsx", new Blob([XLSX.write(wb, { bookType: "xlsx", type: "array" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-    G.toast(`Katalog (Excel) yuklab olindi: ${fs.length} ta obyekt, ${esc(info.name)}`);
+    if (await G.download(fileName(fs) + ".xlsx", XLSX.write(wb, { bookType: "xlsx", type: "array" }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) G.toast(`Katalog (Excel) yuklab olindi: ${fs.length} ta obyekt, ${esc(info.name)}`);
   }
 
   // jsPDF standart shriftida yo'q belgilar o'rniga
@@ -143,8 +138,7 @@
       pdf.text(pdfTxt(`${window.PORTAL?.name || "R-Portal"} · muallif: Mirtolipov Rustambek · ${date}`), L, 292);
       pdf.setTextColor(0);
     });
-    download(fileName(fs) + ".pdf", pdf.output("blob"));
-    G.toast(`Katalog (PDF) yuklab olindi: ${fs.length} ta obyekt, ${esc(info.name)}`);
+    if (await G.download(fileName(fs) + ".pdf", pdf.output("blob"))) G.toast(`Katalog (PDF) yuklab olindi: ${fs.length} ta obyekt, ${esc(info.name)}`);
   }
 
   /* ---------- 5. Bufer zona ---------- */

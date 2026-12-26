@@ -52,12 +52,17 @@ Telefon yo'qolsa, SQL Editor'da: `delete from auth.mfa_factors where user_id = (
 
 Shu fayl kompyuter-serverdagi papkani faqat administrator ulashi, yopiq qatlam ochiqqa aylantirilmasligi va birovning faylini faqat administrator o'chirishini ham ta'minlaydi.
 
+## 10-qadam: yuklab olish ruxsati
+`supabase/010_download.sql` ni ishga tushiring. Excel, CSV, SHP, KML, DXF, GeoJSON, PDF va PNG yuklab olish faqat administratorda qoladi. Boshqa foydalanuvchiga ruxsat: **Foydalanuvchilar va rollar → Yuklab olish** ustunidagi tugma (yana bossangiz, qaytarib olinadi). Rol olinsa, ruxsat ham olinadi.
+
+Cheklov: bu portal tugmalarini yopadi. Ekranda ko'rinib turgan ma'lumot brauzerga yetib borgan bo'ladi, uni skrinshot yoki dasturchi vositalari bilan olishni to'liq to'sib bo'lmaydi. Maxfiy qatlamni ko'rish huquqining o'zini cheklang (8-qadam).
+
 ## Rollar
 | Rol | Huquqi |
 |---|---|
 | Kutilmoqda | Ro'yxatdan o'tgan, ruxsat yo'q — umumiy qatlamlarni ko'rmaydi |
 | Ko'ruvchi | Umumiy qatlamlarni ko'radi |
-| Tahrirlovchi | Qatlamni serverga saqlaydi (☁ tugmasi) va o'chiradi |
+| Tahrirlovchi | Qatlamni serverga saqlaydi (☁ tugmasi) va o'chiradi; yuklab olish alohida ruxsat bilan |
 | Administrator | Hammasi + rollarni beradi (Kirish tugmasi → Foydalanuvchilar va rollar) |
 
 ## Bepul tarif chegaralari
