@@ -58,6 +58,55 @@
     return v;
   }
   const GEO = { area: "Maydon, ga", len: "Uzunlik, m" };
+  /* ---------- Ustun filtri (Excel'dagidek): belgilangan qiymatlar jadvalda ham, xaritada ham qoladi ---------- */
+  const colF = new Map(); // ustun → ko'rinadigan qiymatlar (Set)
+  const passes = f => { for (const [k, s] of colF) if (!s.has(shownVal(f, k))) return false; return true; };
+  function mapFilter() {
+    if (!colF.size || !cur) return G.hide.set("jadval", null);
+    const lts = [], hid = new Set(), ls = layersOf(cur.layer), lt = ls[0]?.get("lite");
+    if (lt) { const a = new Uint8Array(lt.n); for (const f of feats) if (!passes(f)) a[f.i] = 1; lts.push([lt, a]); }
+    else for (const f of feats) if (!passes(f)) hid.add(f);
+    G.hide.set("jadval", { label: `${cur.title.trim()}: ${[...colF.keys()].join(", ")}`, lts, feats: hid, layers: lt ? [] : ls, reset() { colF.clear(); mapFilter(); shown = PAGE; if (!box.hidden) refresh(); } });
+  }
+  const fbox = document.createElement("div");
+  fbox.id = "atFlt"; fbox.hidden = true; $("mapWrap").appendChild(fbox);
+  let fk = null, fvals = [], fsel = null;
+  function openFilter(btn, k) {
+    if (!fbox.hidden && fk === k) return fbox.hidden = true;
+    const by = new Map(), other = [...colF].filter(([c]) => c !== k);
+    for (const f of feats) { if (!other.every(([c, s]) => s.has(shownVal(f, c)))) continue; const v = shownVal(f, k); by.set(v, (by.get(v) || 0) + 1); }
+    fk = k; fvals = [...by].sort((a, b) => a[0].localeCompare(b[0], "uz", { numeric: true }));
+    fsel = new Set(colF.get(k) || by.keys());
+    fbox.innerHTML = `<div class="af-h"><b>${esc(k)}</b><button type="button" data-af="x" class="iconbtn sm" aria-label="Yopish">×</button></div>
+      <input type="search" placeholder="Qiymatni qidirish…" aria-label="Qiymatni qidirish"><div class="af-a"><button type="button" class="linkbtn" data-af="all">Hammasi</button><button type="button" class="linkbtn" data-af="none">Hech biri</button></div>
+      <div class="af-l"></div><div class="af-f"><button type="button" class="btn ghost sm" data-af="clear">Tozalash</button><button type="button" class="btn sm" data-af="ok">Qo'llash</button></div>`;
+    fbox.hidden = false; flist();
+    const r = btn.getBoundingClientRect(), w = $("mapWrap").getBoundingClientRect();
+    fbox.style.left = Math.max(8, Math.min(r.left - w.left, w.width - fbox.offsetWidth - 8)) + "px";
+    fbox.style.top = Math.max(8, Math.min(r.bottom - w.top + 4, w.height - fbox.offsetHeight - 8)) + "px";
+  }
+  const fmatch = () => { const q = fbox.querySelector("input[type=search]").value.trim().toLowerCase(); return q ? fvals.filter(([v]) => v.toLowerCase().includes(q)) : fvals; };
+  function flist() {
+    const m = fmatch(), top = m.slice(0, 300);
+    fbox.querySelector(".af-l").innerHTML = top.map(([v, n]) => `<label title="${esc(v)}"><input type="checkbox" data-v="${fvals.findIndex(x => x[0] === v)}" ${fsel.has(v) ? "checked" : ""}><span>${esc(v || "(bo'sh)")}</span><small>${n.toLocaleString("ru-RU")}</small></label>`).join("") + (m.length > 300 ? `<p class="hint">Yana ${m.length - 300} ta qiymat — qidiruvdan foydalaning.</p>` : m.length ? "" : `<p class="hint">Topilmadi.</p>`);
+  }
+  function closeFilter() { fbox.hidden = true; }
+  function setFilter(k, set) {
+    set ? colF.set(k, set) : colF.delete(k);
+    closeFilter(); shown = PAGE; refresh(); mapFilter();
+  }
+  fbox.addEventListener("input", e => { if (e.target.type === "search") flist(); });
+  fbox.addEventListener("change", e => { const i = e.target.dataset.v; if (i != null) e.target.checked ? fsel.add(fvals[i][0]) : fsel.delete(fvals[i][0]); });
+  fbox.addEventListener("click", e => {
+    const a = e.target.closest("[data-af]")?.dataset.af; if (!a) return;
+    if (a === "x") return closeFilter();
+    if (a === "all" || a === "none") { for (const [v] of fmatch()) a === "all" ? fsel.add(v) : fsel.delete(v); return flist(); }
+    if (a === "clear") return setFilter(fk, null);
+    if (!fsel.size) return G.toast("Kamida bitta qiymatni belgilang.", true);
+    setFilter(fk, fvals.every(([v]) => fsel.has(v)) ? null : new Set(fsel));
+  });
+  fbox.addEventListener("keydown", e => { if (e.key === "Escape") closeFilter(); if (e.key === "Enter" && e.target.type === "search") fbox.querySelector("[data-af=ok]").click(); });
+  addEventListener("pointerdown", e => { if (!fbox.hidden && !fbox.contains(e.target) && !e.target.closest?.(".at-fb")) closeFilter(); }, true);
   let geoCol = null, getters = null;
   // Chizmalar (poligonlar) uchun ustunlar tartibi: №, Viloyat, Tuman, MFY, burilish nuqtalari, maydon, keyin qolganlari
   const ringOf = f => { const g = f.getGeometry(); return g?.getType() === "Polygon" ? g.getCoordinates()[0] : null; };
@@ -72,7 +121,8 @@
     "Turi": f => f.get("Turi") ?? "", "Nomi": f => f.get("Nomi") ?? ""
   };
 
-  function load(s) {
+  function load(s, keep) {
+    if (!keep) { colF.clear(); if (cur) mapFilter(); }
     cur = s; sel = null; sortK = null; shown = PAGE;
     feats = featsOf(s.layer);
     $("atLayer").querySelector("span").textContent = s.title.trim();
@@ -106,7 +156,7 @@
   function refresh() {
     if (!cur) return;
     const q = $("atSearch").value.trim().toLowerCase();
-    let r = feats;
+    let r = colF.size ? feats.filter(passes) : feats;
     if ($("atExtent").checked) {
       const ext = map.getView().calculateExtent(map.getSize());
       r = r.filter(f => f.hits ? f.hits(ext) : f.getGeometry() && ol.extent.intersects(ext, f.getGeometry().getExtent()) && f.getGeometry().intersectsExtent(ext));
@@ -128,7 +178,7 @@
     $("atCount").textContent = `${rows.length} / ${feats.length} obyekt`;
     if (!feats.length) { $("atBody").innerHTML = `<p class="at-empty">Bu qatlamda obyekt yo'q${cur?.key?.startsWith("i") ? " (yoki hali yuklanmagan — qatlamni yoqing)" : ""}.</p>`; return; }
     const own = all.includes("№");
-    const head = `<tr>${own ? "" : '<th class="n">№</th>'}${all.map(k => `<th data-k="${esc(k)}" class="${sortK === k ? (sortDir > 0 ? "asc" : "desc") : ""}" title="Saralash">${esc(k === geoCol && cols.includes(window.LITE?.AREA) ? "Chizma bo'yicha, ga" : k)}</th>`).join("")}</tr>`;
+    const head = `<tr>${own ? "" : '<th class="n">№</th>'}${all.map(k => `<th data-k="${esc(k)}" class="${sortK === k ? (sortDir > 0 ? "asc" : "desc") : ""}" title="Saralash">${esc(k === geoCol && cols.includes(window.LITE?.AREA) ? "Chizma bo'yicha, ga" : k)}${k === geoCol ? "" : `<button type="button" class="at-fb ${colF.has(k) ? "on" : ""}" data-f="${esc(k)}" title="Filtr: qaysi qiymatlar ko'rinsin" aria-label="${esc(k)}: filtr"><svg viewBox="0 0 24 24" width="13" height="13"><path d="M4 5h16l-6.2 7.4V19l-3.6-2v-4.6Z" fill="${colF.has(k) ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg></button>`}</th>`).join("")}</tr>`;
     const body = rows.slice(0, shown).map((f, i) => `<tr data-i="${i}" class="${f === sel ? "sel" : ""}">${own ? "" : `<td class="n">${i + 1}</td>`}${all.map(k => `<td>${esc(shownVal(f, k))}</td>`).join("")}</tr>`).join("");
     const more = rows.length > shown ? `<button class="btn ghost sm at-more" type="button" data-at="more">Yana ko'rsatish (${Math.min(PAGE, rows.length - shown)} ta; jami ${rows.length})</button>` : "";
     $("atBody").innerHTML = `<table><thead>${head}</thead><tbody>${body}</tbody></table>${more}`;
@@ -158,6 +208,8 @@
   }
 
   box.addEventListener("click", e => {
+    const fb = e.target.closest(".at-fb");
+    if (fb) return openFilter(fb, fb.dataset.f);
     const th = e.target.closest("th[data-k]");
     if (th) { const k = th.dataset.k; sortDir = sortK === k ? -sortDir : 1; sortK = k; return refresh(); }
     const tr = e.target.closest("tr[data-i]");
@@ -221,15 +273,15 @@
     document.querySelector('[data-mt="table"]')?.setAttribute("aria-pressed", "true");
     const list = sources();
     const s = item ? list.find(x => x.key === "i" + item.id) : (cur && list.find(x => x.key === cur.key));
-    if (s) load(s);
+    if (s) load(s, cur?.key === s.key);
     else if (!cur) pick();
   }
   function close() {
-    box.hidden = true; hl.getSource().clear(); sel = null;
+    closeFilter(); box.hidden = true; hl.getSource().clear(); sel = null;
     document.body.classList.remove("attr-open");
     document.querySelector('[data-mt="table"]')?.setAttribute("aria-pressed", "false");
   }
   // Filtr o'zgarganda ochiq jadval yangilanadi
-  const reload = it => { if (!box.hidden && cur?.layer === it.layer) { const k = sortK, d = sortDir; load(cur); sortK = k; sortDir = d; if (k) refresh(); } };
+  const reload = it => { if (!box.hidden && cur?.layer === it.layer) { const k = sortK, d = sortDir; load(cur, true); sortK = k; sortDir = d; refresh(); mapFilter(); } };
   window.GPTable = { reload, open: it => (box.hidden || it ? open(it) : close()), close };
 }

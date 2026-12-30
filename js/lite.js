@@ -123,7 +123,7 @@
     }
     // Tizim keyin qo'lda almashtirilganda: eski tizimga qaytarib, yangisidan qayta hisoblanadi
     reproject(from, to) {
-      const L = Object.assign(new Layer(), this, { _f: null, _a: null, _g: null, _sf: null, mask: null, source: null, gz: null, disk: null }), n = this.xy.length, s = L.src = new Float64Array(n), t = from === "EPSG:3857" ? null : proj4("EPSG:3857", from);
+      const L = Object.assign(new Layer(), this, { _f: null, _a: null, _g: null, _sf: null, mask: null, hid: null, hides: null, source: null, gz: null, disk: null }), n = this.xy.length, s = L.src = new Float64Array(n), t = from === "EPSG:3857" ? null : proj4("EPSG:3857", from);
       for (let i = 0; i < n; i += 2) { const x = this.xy[i] / 100, y = this.xy[i + 1] / 100, p = t ? t.forward([x, y]) : [x, y]; s[i] = p[0]; s[i + 1] = p[1]; }
       return L.project(to);
     }
@@ -230,6 +230,14 @@
       }
       this.source?.refresh();
     }
+    // Xaritada vaqtincha yashirish (js/hide.js): hisobot, jadval va eksportga ta'sir qilmaydi
+    setHide(key, a) {
+      const H = this.hides ||= new Map(); if (!a && !H.has(key)) return;
+      a ? H.set(key, a) : H.delete(key);
+      const v = [...H.values()];
+      this.hid = v.length < 2 ? v[0] || null : v[0].map((x, i) => v.some(h => h[i]) ? 1 : 0);
+      this.source?.refresh();
+    }
     // Filtrdan o'tgan obyektlar (jadval, eksport, hisobot)
     visible() { return this.mask ? this._sf ||= this.features().filter(f => this.mask[f.i]) : this.features(); }
     total() { const a = this.areas(), m = this.mask; let s = 0; for (let i = 0; i < this.n; i++) if (!m || m[i]) s += a[i]; return s; }
@@ -243,9 +251,9 @@
       const x0 = (ext[0] - pad) * k, y0 = (ext[1] - pad) * k, x1 = (ext[2] + pad) * k, y1 = (ext[3] + pad) * k;
       const cell = res * k, W = Math.ceil((x1 - x0) / cell) + 1, H = Math.ceil((y1 - y0) / cell) + 1, tol = exact ? 0 : 0.6 * res * k;
       let grid = null;
-      const mask = this.mask;
+      const mask = this.mask, hid = this.hid;
       for (let i = 0; i < this.n; i++) {
-        if (mask && !mask[i]) continue;
+        if ((mask && !mask[i]) || (hid && hid[i])) continue;
         const o = 4 * i, a0 = b[o], b0 = b[o + 1], a1 = b[o + 2], b1 = b[o + 3];
         if (a0 > x1 || a1 < x0 || b0 > y1 || b1 < y0 || a0 > a1) continue;
         const t = this.type[i];

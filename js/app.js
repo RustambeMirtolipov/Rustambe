@@ -701,7 +701,8 @@
     const txt = new ol.style.Style({ stroke, fill });
     const farFill = new ol.style.Fill({ color: rgba(sc, 0.7) });
     const far = new ol.style.Style({ fill: farFill, image: new ol.style.Circle({ radius: 2, fill: new ol.style.Fill({ color: sc }) }) });
-    return (f, res) => {
+    const styled = (f, res) => {
+      if (window.geoportal?.hide?.has(f)) return null; // js/hide.js: filtr bilan yashirilgan
       const see = orthoOn && st.op == null;
       if (f.get("__agg")) { far.setFill(see ? farThin : farFill); return far; } // uzoqdan: mayda obyektlar yaxlit dog' bo'lib ko'rinadi
       const t = labelTxt(f, res);
@@ -710,6 +711,8 @@
       base.setText(t || null);
       return base;
     };
+    styled.__hide = true;
+    return styled;
   }
 
   function inUzRegion(ext3857) {

@@ -196,7 +196,7 @@
     busy = true; status = "hisoblanmoqda"; render();
     try {
       const C = await build();
-      if (C) { last = C; lastSig = sig; } else again = true;
+      if (C) { last = C; lastSig = sig; objs = null; applyHide(); } else again = true;
     } catch (e) { console.error(e); lastSig = sig; G.toast("Yer hisoboti hisoblanmadi: " + esc(e.message), true); }
     busy = false; render();
     if (again) { again = false; later(); }
@@ -215,11 +215,97 @@
   const howOf = (s, i) => s.kind === "poly" ? "" : s.how === "col" ? `${colsOf(s, i)} ustuni bo'yicha` : HOW[s.how];
   const editBtn = (L, cls = "") => `<button type="button" class="rp-e ${cls}" data-ract="link" data-key="${esc(L.key)}" title="Qatlam toifasini o'zgartirish" aria-label="${esc(L.it.title)}: toifasini o'zgartirish">${IEDIT}</button>`;
 
+  const IEYE = off => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.8"/>${off ? '<path d="M4 4l16 16"/>' : ""}</svg>`;
+
+  /* ---------- Toifani xaritada ko'rsatish / yashirish ---------- */
+  const hideT = new Set(); // yashirilgan toifalar (CAT indeksi)
+  const tOf = (S, j) => S.link != null && S.lv[j] > 0 ? S.link : S.t[j];
+  const leaves = S => S.L ? (S.L.it.children || [S.L.it]).map(c => c.layer) : [G.draw.layer];
+  function applyHide() {
+    if (!hideT.size || !last) return G.hide.set("toifa", null);
+    const lts = [], feats = new Set(), ls = [];
+    for (const S of last.use) {
+      const lt = S.L?.it.lt, a = lt && new Uint8Array(lt.n);
+      for (let j = 0; j < S.n; j++) if (hideT.has(tOf(S, j))) lt ? a[S.id[j]] = 1 : feats.add(S.fs[S.id[j]]);
+      if (lt) lts.push([lt, a]); else ls.push(...leaves(S));
+    }
+    const vis = CAT.map((t, i) => i).filter(i => !hideT.has(i) && last.R[i].n);
+    G.hide.set("toifa", { label: vis.length === 1 ? `faqat ${CAT[vis[0]].short}` : `${hideT.size} ta toifa yashirilgan`, lts, feats, layers: ls, reset() { hideT.clear(); applyHide(); render(); } });
+  }
+  function turnOn(L) {
+    if (!L || L.it.layer.getVisible()) return;
+    L.it.layer.setVisible(true); if (L.it.rec) { L.it.rec.vis = true; G.saveRec?.(L.it.rec); } G.render();
+  }
+  function only(i) {
+    const was = CAT.every((t, k) => k === i ? !hideT.has(k) : hideT.has(k));
+    hideT.clear();
+    if (!was) { CAT.forEach((t, k) => { if (k !== i) hideT.add(k); }); for (const s of last?.R[i].src || []) turnOn(s.L); }
+    applyHide(); render();
+  }
+
+  /* ---------- Toifadagi obyektlar ro'yxati va birma-bir ko'rish ---------- */
+  const PAGE = 50;
+  let objs = null; // { i, k, js: S ichidagi raqamlar (kattasi oldin), from–max: ro'yxatda ko'ringan qismi }
+  let objOpen = null, nav = null; // objOpen — ochiq ro'yxat "i|qatlam kaliti|usul"
+  const sKey = (s, i) => `${i}|${s.L?.key || "poly"}|${s.how}`;
+  function listOf(s, i, k) {
+    const key = sKey(s, i); if (objs?.key === key) return objs;
+    const S = s.S, js = [], lk = s.how === "link", p = { own: 0, col: 1, name: 2, none: 3 }[s.how];
+    for (let j = 0; j < S.n; j++) if (S.keep[j] && tOf(S, j) === i && (lk ? S.link != null && S.lv[j] > 0 : S.lv[j] === p && !(S.link != null && S.lv[j] > 0))) js.push(j);
+    if (js.length < 300000) js.sort((a, b) => S.a[b] - S.a[a]);
+    return objs = { key, i, k, s, js, from: 0, max: PAGE };
+  }
+  const flds = new WeakMap();
+  // Obyektni tanish uchun: nomi, tuman, mahalla (shaxsiy ma'lumot ustunlari ko'rsatilmaydi)
+  function where(S, j) {
+    const id = S.id[j], lt = S.L?.it.lt, f = lt ? null : S.fs[id], get = lt ? c => lt.get(id, c) : c => f.get(c);
+    let c = flds.get(S);
+    if (!c) { const names = lt ? lt.cols.map(x => x.label) : Object.keys(f.getProperties()).filter(x => x !== "geometry" && !x.startsWith("__")); const pk = window.LITE.pickFields(names); flds.set(S, c = [pk["Tuman"], pk["Mahalla (MFY)"]].filter(Boolean)); }
+    return [S.L ? "" : "№" + f.get("№"), ...c.map(x => G.lat(String(get(x) ?? "")))].filter(Boolean).join(", ");
+  }
+  function objRows(s, i, k) {
+    if (objOpen !== sKey(s, i)) return "";
+    const o = listOf(s, i, k), S = s.S;
+    return `<div class="rp-objs">${o.from ? `<button type="button" class="rp-more" data-ract="top">Ro'yxat boshiga qaytish</button>` : ""}${o.js.slice(o.from, o.max).map((j, q) => [j, q + o.from]).map(([j, n]) => `<button type="button" class="rp-obj ${nav?.o === o && nav.n === n ? "on" : ""}" data-ract="obj" data-n="${n}" title="Xaritada ko'rsatish"><span>${n + 1}. ${esc(where(S, j) || "obyekt")}</span><b>${fmtA(S.a[j])}</b></button>`).join("")}
+      ${o.js.length > o.max ? `<button type="button" class="rp-more" data-ract="more">Yana ko'rsatish (jami ${num(o.js.length)})</button>` : ""}</div>`;
+  }
+  const mark = new ol.layer.Vector({ source: new ol.source.Vector(), zIndex: 66, style: [
+    new ol.style.Style({ stroke: new ol.style.Stroke({ color: "#fff", width: 7 }) }),
+    new ol.style.Style({ stroke: new ol.style.Stroke({ color: "#e0115f", width: 3.5 }), fill: new ol.style.Fill({ color: "rgba(224,17,95,.2)" }) })] });
+  mark.set("noHit", true); map.addLayer(mark);
+  const bar = document.createElement("div");
+  bar.id = "objNav"; bar.hidden = true; $("mapWrap").appendChild(bar);
+  function stop() { nav = null; bar.hidden = true; mark.getSource().clear(); wrap.querySelectorAll(".rp-obj.on").forEach(e => e.classList.remove("on")); }
+  async function go(o, n) {
+    if (!o.js.length) return;
+    n = (n + o.js.length) % o.js.length; nav = { o, n };
+    await G.awake(); if (nav?.o !== o || nav.n !== n) return;
+    const S = o.s.S, j = o.js[n], lt = S.L?.it.lt, g = lt ? lt.geometry(S.id[j]) : S.fs[S.id[j]].getGeometry().clone();
+    turnOn(S.L);
+    mark.getSource().clear(); mark.getSource().addFeature(new ol.Feature(g));
+    const low = document.body.classList.contains("attr-open") ? $("attr").offsetHeight : 0;
+    map.getView().fit(g.getExtent(), { padding: [90, 90, 110 + low, 90], maxZoom: 18, duration: 350 });
+    if (n >= o.max && n < o.max + PAGE) { o.max += PAGE; render(); }
+    else if (n >= o.max || n < o.from) { o.from = Math.floor(n / PAGE) * PAGE; o.max = o.from + PAGE; render(); }
+    wrap.querySelectorAll(".rp-obj").forEach(e => e.classList.toggle("on", +e.dataset.n === n));
+    wrap.querySelector(".rp-obj.on")?.scrollIntoView({ block: "nearest" });
+    bar.innerHTML = `<button type="button" data-nav="-1" title="Oldingi (←)" aria-label="Oldingi obyekt">‹</button><b>${num(n + 1)} / ${num(o.js.length)}</b><button type="button" data-nav="1" title="Keyingi (→)" aria-label="Keyingi obyekt">›</button>
+      <span title="${esc(CAT[o.i].name)}"><i style="background:${CAT[o.i].color}"></i>${esc([CAT[o.i].short, where(S, j)].filter(Boolean).join(" · "))} · <b>${fmtA(S.a[j])}</b></span><button type="button" data-nav="x" title="Yopish (Esc)" aria-label="Yopish">×</button>`;
+    bar.hidden = false;
+  }
+  bar.addEventListener("click", e => { const v = e.target.closest("[data-nav]")?.dataset.nav; if (!v || !nav) return; v === "x" ? stop() : go(nav.o, nav.n + +v); });
+  addEventListener("keydown", e => {
+    if (!nav || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.("input,select,textarea,[contenteditable],.modal,#dd")) return;
+    if (e.key === "Escape") return stop();
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); go(nav.o, nav.n + d); }
+  }, true);
+
   function srcRow(s, i, k) {
     const how = howOf(s, i), v = `${num(s.n)} ta · ${fmtA(s.a)}`;
     return `<div class="rp-src" data-i="${i}" data-k="${k}">
-      <span class="rp-st" title="${esc([s.title, s.sec, how].filter(Boolean).join(" · "))}">${esc(s.title)}<small>${esc([v, s.how === "col" ? "" : how].filter(Boolean).join(" · "))}</small></span>
-      <button type="button" data-ract="zoom" title="Xaritada ko'rsatish" aria-label="Xaritada ko'rsatish">${IZOOM}</button>${s.L ? editBtn(s.L) : ""}</div>`;
+      <span class="rp-st rp-pick" role="button" tabindex="0" data-ract="list" aria-expanded="${objOpen === sKey(s, i)}" title="${esc([s.title, s.sec, how].filter(Boolean).join(" · "))}
+Bosing — obyektlar ro'yxati. Ikki marta bosing — birma-bir ko'rish">${esc(s.title)}<small>${esc([v, s.how === "col" ? "" : how].filter(Boolean).join(" · "))}</small></span>
+      <button type="button" data-ract="zoom" title="Xaritada ko'rsatish" aria-label="Xaritada ko'rsatish">${IZOOM}</button>${s.L ? editBtn(s.L) : ""}</div>${objRows(s, i, k)}`;
   }
   function outRows(C) {
     const n = C.out.length;
@@ -236,11 +322,12 @@
       if (i === NONE && !r.n) return "";
       const some = i === NONE;
       const t = CAT[i], isOpen = open.has(String(i)), pct = C.total ? r.a / C.total * 100 : 0;
-      const body = isOpen ? `<div class="rp-body">${r.src.length ? r.src.map((s, k) => srcRow(s, i, k)).join("") : `<p class="hint">Bu toifada ma'lumot yo'q.</p>`}</div>` : "";
-      return `<div class="rp-t ${isOpen ? "" : "collapsed"}" style="--tc:${t.color}">
+      const body = isOpen ? `<div class="rp-body">${r.src.length ? `<button type="button" class="rp-only" data-ract="only" data-i="${i}">${CAT.every((x, q) => q === i ? !hideT.has(q) : hideT.has(q)) ? "Hamma toifani ko'rsatish" : "Xaritada faqat shu toifa"}</button>` : ""}${r.src.length ? r.src.map((s, k) => srcRow(s, i, k)).join("") : `<p class="hint">Bu toifada ma'lumot yo'q.</p>`}</div>` : "";
+      return `<div class="rp-t ${isOpen ? "" : "collapsed"}" style="--tc:${t.color}"><div class="rp-hr ${hideT.has(i) ? "off" : ""}">
         <button type="button" class="rp-h" data-ract="open" data-i="${i}" aria-expanded="${isOpen}" title="${esc(t.name)}${r.n ? `: ${num(r.n)} ta obyekt, ${fmtA(r.a)}${C.total && !some ? `, ${pct.toFixed(1)} %` : some ? " (jamiga qo'shilmagan)" : ""}` : ""}">${CARET}<i></i><span class="rp-n">${i === NONE ? "" : i + 1 + ". "}${esc(t.short)}</span>
-          <span class="rp-v">${r.n ? `${fmtA(r.a)} <small>· ${num(r.n)}</small>` : "<small>—</small>"}</span></button>${body}</div>`;
+          <span class="rp-v">${r.n ? `${fmtA(r.a)} <small>· ${num(r.n)}</small>` : "<small>—</small>"}</span></button>${r.n ? `<button type="button" class="rp-eye" data-ract="eye" data-i="${i}" aria-pressed="${!hideT.has(i)}" title="${hideT.has(i) ? "Xaritada ko'rsatish" : "Xaritada yashirish"}" aria-label="${esc(t.short)}: xaritada ${hideT.has(i) ? "ko'rsatish" : "yashirish"}">${IEYE(hideT.has(i))}</button>` : ""}</div>${body}</div>`;
     });
+    const top = wrap.querySelector(".rp-objs")?.scrollTop || 0;
     wrap.innerHTML = `<div class="group ${collapsed ? "collapsed" : ""}">
       <div class="g-head" data-ract="toggle" role="button" tabindex="0" aria-expanded="${!collapsed}">${CARET}
         <span class="g-icon" style="background:#2e7d32">YH</span><span class="g-title">Yer hisoboti</span><span class="g-count">${C.total ? fmtA(C.total) : busy ? "…" : ""}</span>
@@ -252,22 +339,35 @@
         ${rows[NONE]}
         ${outRows(C)}
       </div></div>`;
+    const ob = wrap.querySelector(".rp-objs"); if (ob) ob.scrollTop = top;
   }
 
   const items = () => [{ value: "auto", label: "Avtomatik aniqlansin" }, ...TOIFA.map((t, i) => ({ value: String(i), label: `${i + 1}. ${t.name}` })), { value: "x", label: "Hisobga olinmasin", cls: "off" }];
   function zoomTo(s) {
     const L = s.L, ext = s.e || L?.it.extent;
     if (!ext || ol.extent.isEmpty(ext) || !isFinite(ext[0])) return G.toast("Ko'rsatadigan obyekt yo'q.");
-    if (L && !L.it.layer.getVisible()) { L.it.layer.setVisible(true); if (L.it.rec) { L.it.rec.vis = true; G.saveRec?.(L.it.rec); } G.render(); }
+    turnOn(L);
     map.getView().fit(ext, { padding: [60, 60, 60, 60], maxZoom: 18, duration: 400 });
   }
+  let tap = { key: null, t: 0 };
   wrap.addEventListener("click", e => {
     const t = e.target.closest("[data-ract]"); if (!t) return;
     const a = t.dataset.ract;
     if (a === "toggle") { collapsed = !collapsed; store.set("repCollapsed", collapsed); return render(); }
     if (a === "open") { const i = t.dataset.i; open.has(i) ? open.delete(i) : open.add(i); store.set("repOpen", [...open]); return render(); }
+    if (a === "eye") { const i = +t.dataset.i; hideT.has(i) ? hideT.delete(i) : hideT.add(i); applyHide(); return render(); }
+    if (a === "only") return only(+t.dataset.i);
+    if (a === "more") { objs.max += PAGE * 2; return render(); }
+    if (a === "top") { objs.from = 0; objs.max = PAGE; return render(); }
+    if (a === "obj") return go(objs, +t.dataset.n);
     if (a === "xlsx") { e.stopPropagation(); return exportXlsx(); }
     const row = t.closest(".rp-src");
+    if (a === "list" && row && last) {
+      const i = +row.dataset.i, k = +row.dataset.k, s = last.R[i].src[k], key = sKey(s, i), now = performance.now();
+      // Birinchi bosishda qator qayta chiziladi, shuning uchun ikki marta bosish vaqt bo'yicha aniqlanadi
+      if (tap.key === key && now - tap.t < 450) { tap.key = null; objOpen = key; render(); return go(listOf(s, i, k), 0); }
+      tap = { key, t: now }; objOpen = objOpen === key ? null : key; return render();
+    }
     if (a === "zoom" && row && last) return zoomTo(last.R[+row.dataset.i].src[+row.dataset.k]);
     if (a === "link") {
       if (!canDraw()) return G.toast("Qatlam toifasini faqat Tahrirlovchi yoki Administrator o'zgartiradi.", true);
@@ -275,7 +375,7 @@
       return G.openDd(t, items(), links[key] ?? "auto", v => { if (v === "auto") delete links[key]; else links[key] = v === "x" ? v : +v; store.set("repLayers", links); run(); });
     }
   });
-  wrap.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.dataset.ract === "toggle") { e.preventDefault(); e.target.click(); } });
+  wrap.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && /^(toggle|list)$/.test(e.target.dataset.ract)) { e.preventDefault(); e.target.click(); } });
 
   async function exportXlsx() {
     const C = last;

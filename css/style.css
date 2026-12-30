@@ -552,3 +552,45 @@ body:not(.can-draw) .rp-e{display:none}
 .flt-t{padding-left:18px}
 .mfa-qr{display:block;margin:4px auto 12px;background:#fff;padding:8px;border-radius:10px}
 .mfa-key{word-break:break-all;user-select:all}
+
+/* Toifa filtri, obyektlarni birma-bir ko'rish (js/report.js), ustun filtri (js/table.js), umumiy belgi (js/hide.js) */
+.rp-hr{display:flex;align-items:center}
+.rp-hr .rp-h{flex:1;min-width:0}
+.rp-hr.off .rp-h{opacity:.45}
+.rp-eye{flex:none;background:transparent;border:0;border-radius:6px;color:var(--muted);cursor:pointer;width:26px;height:26px;padding:0;display:grid;place-items:center}
+.rp-eye:hover{color:var(--accent);background:var(--hover)}
+.rp-eye[aria-pressed=false]{color:var(--accent)}
+.rp-only{font:600 11.5px "Red Hat Text",system-ui,sans-serif;color:var(--accent);background:transparent;border:0;padding:3px 0;cursor:pointer}
+.rp-only:hover{text-decoration:underline}
+.rp-pick{cursor:pointer;border-radius:5px}
+.rp-pick:hover{color:var(--accent)}
+.rp-objs{max-height:240px;overflow-y:auto;margin:2px 0 4px;border:1px solid var(--line);border-radius:7px}
+.rp-obj{display:flex;gap:8px;width:100%;text-align:left;font:12px "Red Hat Text",system-ui,sans-serif;color:var(--ink);background:transparent;border:0;border-bottom:1px solid var(--line);padding:4px 7px;cursor:pointer}
+.rp-obj span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rp-obj b{white-space:nowrap;font-weight:600}
+.rp-obj:hover{background:var(--hover)}
+.rp-obj.on{background:var(--accent);color:#fff}
+.rp-more{width:100%;border:0;background:transparent;color:var(--accent);font:600 12px "Red Hat Text",system-ui,sans-serif;padding:6px;cursor:pointer}
+#objNav{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:6px;max-width:calc(100% - 24px);background:rgba(11,31,75,.95);color:#fff;border-radius:10px;padding:4px 6px;box-shadow:0 6px 20px rgba(0,0,0,.35);font:13px "Red Hat Text",system-ui,sans-serif}
+#objNav[hidden],#fltChip[hidden],#atFlt[hidden]{display:none}
+#objNav>b{white-space:nowrap}
+#objNav span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#objNav i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+#objNav button{flex:none;width:30px;height:30px;border:0;border-radius:7px;background:rgba(255,255,255,.14);color:#fff;font-size:18px;line-height:1;cursor:pointer}
+#objNav button:hover{background:var(--accent)}
+body.attr-open #objNav{bottom:calc(var(--attr-h) + 48px)}
+#fltChip{position:absolute;left:8px;top:44px;z-index:5;display:flex;align-items:center;gap:8px;max-width:min(520px,calc(100% - 70px));background:var(--accent);color:#fff;border-radius:8px;padding:3px 4px 3px 10px;font:600 12px "Red Hat Text",system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+#fltChip span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#fltChip button{flex:none;border:0;border-radius:6px;background:rgba(255,255,255,.22);color:#fff;font:inherit;padding:4px 8px;cursor:pointer}
+#fltChip button:hover{background:rgba(255,255,255,.36)}
+.at-fb{border:0;background:transparent;color:var(--muted);cursor:pointer;padding:2px 4px;margin-left:4px;border-radius:5px;vertical-align:-2px}
+.at-fb:hover,.at-fb.on{color:var(--accent)}
+#atFlt{position:absolute;z-index:9;width:330px;max-width:calc(100% - 16px);max-height:min(400px,calc(100% - 16px));display:flex;flex-direction:column;gap:6px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.4);padding:8px 10px;font-size:12.5px}
+.af-h,.af-f,.af-a{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.af-a{justify-content:flex-start}
+#atFlt input[type=search]{font:13px "Red Hat Text",system-ui,sans-serif;padding:5px 8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.af-l{overflow-y:auto;min-height:60px}
+.af-l label{display:flex;align-items:center;gap:7px;padding:3px 2px;cursor:pointer}
+.af-l label:hover{background:var(--hover)}
+.af-l span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.af-l small{color:var(--muted)}
